@@ -134,7 +134,7 @@ export function createCombat(scene: THREE.Scene, material: Materials, events: Ev
     return result;
   }
   function hurtHostile(hostile: Hostile, damage: number, stagger = false) {
-    const boundary = hostile.boss ? 400 - party.phase * 100 : 0;
+    const boundary = hostile.boss ? Math.floor(BOSS_HP * ([6, 4, 2, 1, 0][party.phase] ?? 0) / 8) : 0;
     hostile.hp = Math.max(boundary, hostile.hp - damage);
     if (hostile.boss) {
       party.bossHp = hostile.hp;
