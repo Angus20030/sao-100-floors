@@ -50,7 +50,7 @@ async function mount() {
     const cameraRig = createCameraRig(camera);
     const player = createRig(scene, materials, 'player');
     const crew = [
-        createRig(scene, materials, 'npc'), createRig(scene, materials, 'npc'), createRig(scene, materials, 'npc'),
+        createRig(scene, materials, 'smith'), createRig(scene, materials, 'astronomer'), createRig(scene, materials, 'worker'),
     ];
     for (let i = 0; i < crew.length; i++) {
         const [x, z] = [SPOTS.artisan, SPOTS.mirror, SPOTS.worker][i];

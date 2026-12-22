@@ -300,6 +300,7 @@ export function marker(scene: THREE.Scene, materials: Materials, x: number, z: n
   return group;
 }
 
+export type RigKind = 'player' | 'ally' | 'guard' | 'beast' | 'boss' | 'smith' | 'astronomer' | 'worker';
 export interface Rig {
   root: THREE.Group;
   torso: THREE.Group;
@@ -307,6 +308,7 @@ export interface Rig {
   hips: [THREE.Group, THREE.Group];
   blade: THREE.Mesh;
   enemy: boolean;
+  kind: RigKind;
 }
 interface RigBatch {
   mesh: THREE.InstancedMesh;
@@ -357,71 +359,196 @@ export function updateRigBatches(scene: THREE.Scene) {
   }
 }
 
-export function createRig(scene: THREE.Scene, mat: Materials, kind: 'player' | 'ally' | 'guard' | 'beast' | 'boss' | 'npc') {
+// Shared character kit. Every rig on this floor is assembled from the same five
+// shapes and the same material rules, so the cast reads as one family:
+//   friendly  = blue steel plates + cyan lamps
+//   townsfolk = work cloth + bronze trim + cyan lamps
+//   hostile   = bronze plates + ember lamps
+// Humanoids follow ART_DIRECTION_BIBLE.md: 1.72 m adult male, 1.62 m adult female,
+// about 7.3 heads tall. Roles differ by silhouette, never by a different kit.
+const disc = new THREE.CylinderGeometry(1, 1, 1, 18);
+const ring = new THREE.TorusGeometry(1, .09, 6, 28);
+const FEMALE = 1.62 / 1.72;
+
+interface Look { plate: THREE.Material; trim: THREE.Material; lamp: THREE.Material; cloth: THREE.Material }
+
+function lookFor(kind: RigKind, mat: Materials): Look {
+  if (kind === 'guard' || kind === 'beast' || kind === 'boss') return { plate: mat.copper, trim: mat.armor, lamp: mat.ember, cloth: mat.cloth };
+  if (kind === 'smith' || kind === 'astronomer' || kind === 'worker') return { plate: mat.cloth, trim: mat.copper, lamp: mat.glow, cloth: mat.cloth };
+  return { plate: mat.armor, trim: mat.copper, lamp: mat.glow, cloth: mat.cloth };
+}
+
+function humanoid(torso: THREE.Group, shoulders: Rig['shoulders'], hips: Rig['hips'], root: THREE.Group, look: Look, plated: boolean) {
+  const { plate, trim, lamp, cloth } = look;
+  const shell = plated ? plate : cloth;
+  // pelvis, waist and chest
+  individual(torso, box, cloth, 0, .90, 0, .34, .20, .24, false).rotation.y = .055;
+  individual(torso, box, trim, 0, 1.01, 0, .31, .045, .22, false);
+  individual(torso, jointGeo, shell, 0, 1.25, 0, .30, .25, .19);
+  individual(torso, box, lamp, 0, 1.27, .175, .07, .085, .03, false);
+  // neck and head: 0.24 m tall head, crown at 1.72 m
+  individual(torso, beamCylinder, cloth, 0, 1.47, 0, .06, .08, .06, false);
+  individual(torso, jointGeo, shell === cloth ? trim : shell, 0, 1.60, 0, .105, .12, .11, false);
+  individual(torso, box, lamp, 0, 1.615, .092, .15, .026, .03, false);
+  for (let i = 0; i < 2; i++) {
+    const side = i === 0 ? -1 : 1;
+    const shoulder = shoulders[i], leg = hips[i];
+    shoulder.position.set(side * .27, 1.40, 0);
+    shoulder.rotation.z = side * .10;
+    torso.add(shoulder);
+    individual(shoulder, jointGeo, plated ? plate : trim, 0, -.02, 0, .12, .10, .12, false);
+    individual(shoulder, beamCylinder, cloth, 0, -.20, 0, .065, .27, .065, false);
+    individual(shoulder, box, plated ? plate : trim, 0, -.40, 0, .11, .19, .11, false);
+    individual(shoulder, jointGeo, cloth, 0, -.53, .01, .06, .06, .06, false);
+    leg.position.set(side * .12, .86, 0);
+    root.add(leg);
+    individual(leg, beamCylinder, plated ? plate : cloth, 0, -.20, 0, .085, .40, .09, false);
+    individual(leg, jointGeo, trim, 0, -.42, .025, .075, .08, .08, false);
+    individual(leg, box, plated ? plate : cloth, 0, -.61, -.005, .13, .32, .14, false);
+    individual(leg, box, trim, 0, -.81, .055, .15, .10, .25, false);
+  }
+}
+
+function weapon(hand: THREE.Group, look: Look, mat: Materials, length: number, width: number) {
+  const blade = individual(hand, box, mat.armor, 0, -.53, .14 + length / 2, .05, width, length, false);
+  individual(hand, box, look.lamp, .027, -.53, .16 + length / 2, .006, width * .3, length * .93, false);
+  individual(hand, box, look.trim, 0, -.53, .12, .21, .05, .04, false);
+  return blade;
+}
+
+function hound(torso: THREE.Group, shoulders: Rig['shoulders'], hips: Rig['hips'], root: THREE.Group, look: Look) {
+  const { plate, trim, lamp, cloth } = look;
+  // A beam-patrol hound: a riveted chassis on four legs, head low and forward.
+  individual(torso, box, plate, 0, .66, 0, .34, .28, .86);
+  individual(torso, jointGeo, plate, 0, .70, .40, .22, .20, .20);
+  individual(torso, box, trim, 0, .82, -.05, .10, .05, .70, false);
+  for (let k = 0; k < 3; k++) individual(torso, box, lamp, 0, .815, .24 - k * .22, .04, .02, .06, false);
+  individual(torso, beamCylinder, cloth, 0, .76, .55, .08, .14, .08, false).rotation.x = .9;
+  const head = individual(torso, box, plate, 0, .80, .70, .18, .16, .26);
+  head.rotation.x = .18;
+  individual(torso, box, trim, 0, .74, .86, .14, .07, .16, false);
+  individual(torso, box, lamp, -.055, .84, .83, .035, .025, .02, false);
+  individual(torso, box, lamp, .055, .84, .83, .035, .025, .02, false);
+  const tail = individual(torso, beamCylinder, trim, 0, .78, -.52, .035, .34, .035, false);
+  tail.rotation.x = -.9;
+  const legs: [THREE.Group, number][] = [[shoulders[0], .30], [shoulders[1], .30], [hips[0], -.30], [hips[1], -.30]];
+  legs.forEach(([leg, z], i) => {
+    const side = i % 2 === 0 ? -1 : 1;
+    leg.position.set(side * .15, .58, z);
+    leg.rotation.set(0, 0, 0);
+    root.add(leg);
+    individual(leg, jointGeo, plate, 0, 0, 0, .09, .09, .09, false);
+    individual(leg, beamCylinder, cloth, 0, -.24, 0, .05, .40, .05, false);
+    individual(leg, box, trim, 0, -.52, .04, .09, .08, .14, false);
+  });
+}
+
+function emperor(torso: THREE.Group, look: Look, mat: Materials) {
+  const { plate, trim, lamp } = look;
+  // boss.md: a chest compass sharing the mirror's scale, a crown gear, a back brake drum.
+  individual(torso, box, plate, 0, 1.30, 0, .52, .36, .30).rotation.z = .02;
+  const dial = individual(torso, disc, trim, 0, 1.28, .19, .17, .03, .17, false);
+  dial.rotation.x = Math.PI / 2;
+  individual(torso, ring, lamp, 0, 1.28, .21, .17, .17, .6, false);
+  individual(torso, box, lamp, .04, 1.31, .215, .11, .012, .012, false).rotation.z = .6;
+  const crown = individual(torso, ring, trim, 0, 1.74, 0, .13, .13, .5, false);
+  crown.rotation.x = Math.PI / 2;
+  for (let k = 0; k < 8; k++) {
+    const a = k * Math.PI / 4;
+    individual(torso, box, plate, Math.cos(a) * .13, 1.78, Math.sin(a) * .13, .035, .07, .035, false);
+  }
+  const drum = individual(torso, disc, mat.armor, 0, 1.24, -.24, .16, .30, .16);
+  drum.rotation.z = Math.PI / 2;
+  individual(torso, ring, lamp, 0, 1.24, -.24, .165, .165, .4, false).rotation.y = Math.PI / 2;
+}
+
+export function createRig(scene: THREE.Scene, mat: Materials, kind: RigKind): Rig {
   const root = new THREE.Group();
   const torso = new THREE.Group();
   root.add(torso);
   const enemy = kind === 'beast' || kind === 'guard' || kind === 'boss';
-  const size = kind === 'boss' ? 2.2 : kind === 'beast' ? .62 : 1;
-  root.scale.setScalar(size);
-  const armor = enemy ? mat.copper : mat.armor;
-  const lamp = enemy ? mat.ember : mat.glow;
-  const hip = individual(torso, box, mat.cloth, 0, .89, 0, .38, .24, .3, false);
-  hip.rotation.y = .055;
-  individual(torso, jointGeo, armor, 0, 1.29, 0, .36, .31, .225);
-  individual(torso, beamCylinder, armor, 0, 1.64, 0, .105, .15, .105, false);
-  individual(torso, jointGeo, armor, 0, 1.79, 0, .16, .17, .151, false);
-  individual(torso, box, lamp, 0, 1.80, .132, .24, .035, .033, false);
-  individual(torso, jointGeo, lamp, 0, 1.31, .196, .083, .098, .035, false);
-  if (kind === 'boss') {
-    const crest = new THREE.TorusGeometry(.30, .022, 7, 30);
-    individual(torso, crest, lamp, 0, 1.30, .207, 1, 1, 1, false);
-    individual(torso, box, mat.copper, 0, 1.96, -.035, .39, .10, .44).rotation.z = .065;
-  }
+  const look = lookFor(kind, mat);
   const shoulders = [new THREE.Group(), new THREE.Group()] as Rig['shoulders'];
   const hips = [new THREE.Group(), new THREE.Group()] as Rig['hips'];
-  for (let i = 0; i < 2; i++) {
-    const side = i === 0 ? -1 : 1;
-    const shoulder = shoulders[i], leg = hips[i];
-    shoulder.position.set(side * .34, 1.44, 0);
-    shoulder.rotation.z = side * .12;
-    torso.add(shoulder);
-    individual(shoulder, jointGeo, armor, 0, -.035, 0, .17, .14, .16, false);
-    individual(shoulder, beamCylinder, mat.cloth, 0, -.215, 0, .092, .28, .084, false);
-    individual(shoulder, box, armor, 0, -.43, 0, .15, .21, .15, false);
-    leg.position.set(side * .14, .90, 0);
-    root.add(leg);
-    individual(leg, beamCylinder, armor, 0, -.20, 0, .095, .42, .102, false);
-    individual(leg, jointGeo, mat.cloth, 0, -.43, .02, .096, .105, .10, false);
-    individual(leg, box, armor, 0, -.63, -.005, .16, .34, .17, false);
-    individual(leg, box, mat.cloth, 0, -.835, .062, .19, .128, .26, false);
-  }
-  const hand = shoulders[1];
-  const blade = individual(hand, box, mat.armor, 0, -.56, .77, .065, .115, 1.15, false);
-  const edge = individual(hand, box, lamp, .034, -.56, .80, .008, .035, 1.07, false);
-  const guard = individual(hand, box, mat.copper, 0, -.56, .214, .25, .065, .045, false);
-  if (kind === 'npc' || kind === 'beast') {
-    blade.visible = false; edge.visible = false; guard.visible = false;
-  }
+  const hand = shoulders[1], offHand = shoulders[0];
+  let blade: THREE.Mesh;
   if (kind === 'beast') {
-    torso.rotation.x = .72;
-    torso.position.y = -.31;
-    shoulders.forEach(s => { s.rotation.z *= 4; });
+    hound(torso, shoulders, hips, root, look);
+    blade = individual(torso, box, look.lamp, 0, 0, 0, .01, .01, .01, false);
+    blade.visible = false;
+  } else {
+    humanoid(torso, shoulders, hips, root, look, kind !== 'smith' && kind !== 'astronomer' && kind !== 'worker');
+    blade = weapon(hand, look, mat, kind === 'boss' ? 1.2 : kind === 'guard' ? .95 : 1.05, kind === 'guard' ? .16 : .10);
+    if (kind === 'smith' || kind === 'astronomer' || kind === 'worker') blade.parent!.children.slice(-3).forEach(part => { part.visible = false; });
   }
+  switch (kind) {
+    case 'player':
+      // coat tails and a single pauldron
+      individual(torso, box, mat.cloth, 0, .98, -.14, .36, .52, .03, false).rotation.x = .12;
+      individual(offHand, jointGeo, look.plate, -.02, .03, 0, .15, .09, .14, false);
+      break;
+    case 'ally':
+      individual(offHand, disc, look.plate, -.07, -.40, .04, .21, .035, .21, false).rotation.z = Math.PI / 2;
+      individual(offHand, ring, look.lamp, -.09, -.40, .04, .21, .21, .4, false).rotation.y = Math.PI / 2;
+      break;
+    case 'guard':
+      // overseer: slit helmet, counterweight pack, heavy cleaver
+      individual(torso, box, look.plate, 0, 1.62, 0, .23, .22, .23, false);
+      individual(torso, box, look.lamp, 0, 1.62, .118, .17, .022, .02, false);
+      individual(torso, disc, mat.armor, 0, 1.20, -.20, .12, .34, .12);
+      individual(torso, box, look.plate, 0, 1.40, 0, .66, .08, .26, false);
+      break;
+    case 'smith':
+      torso.scale.x = 1.06;
+      individual(torso, box, mat.copper, 0, 1.03, .135, .32, .56, .025, false);
+      individual(torso, box, mat.ember, 0, 1.665, .095, .17, .03, .03, false);
+      individual(hand, beamCylinder, mat.cloth, 0, -.56, .22, .025, .40, .025, false).rotation.x = Math.PI / 2;
+      individual(hand, box, mat.copper, 0, -.56, .42, .16, .10, .10, false);
+      break;
+    case 'astronomer':
+      root.scale.setScalar(FEMALE);
+      individual(torso, beamCylinder, mat.cloth, 0, .62, 0, .25, .66, .21, false);
+      individual(torso, ring, mat.glow, 0, 1.68, 0, .11, .11, .4, false).rotation.x = Math.PI / 2;
+      individual(hand, beamCylinder, mat.copper, 0, -.56, .14, .03, .30, .03, false).rotation.x = Math.PI / 2;
+      break;
+    case 'worker':
+      individual(torso, jointGeo, mat.copper, 0, 1.69, 0, .125, .06, .13, false);
+      individual(torso, disc, mat.copper, 0, 1.665, .02, .17, .015, .17, false);
+      individual(torso, box, mat.glow, 0, 1.18, .18, .30, .025, .02, false);
+      individual(torso, box, mat.copper, 0, .98, 0, .36, .07, .26, false);
+      break;
+    case 'boss':
+      emperor(torso, look, mat);
+      for (const leg of hips) individual(leg, jointGeo, look.lamp, 0, -.42, .09, .05, .05, .04, false);
+      break;
+  }
+  if (kind === 'boss') root.scale.setScalar(2.2);
   scene.add(root);
   addRigBatch(scene, root);
-  return { root, torso, shoulders, hips, blade, enemy };
+  return { root, torso, shoulders, hips, blade, enemy, kind };
 }
 
 export function animateRig(rig: Rig, time: number, pace: number, action: number, lean = 0) {
+  const strike = Math.sin(action * Math.PI);
+  if (rig.kind === 'beast') {
+    const gait = Math.sin(time * 11) * pace;
+    rig.shoulders[0].rotation.x = gait * .7;
+    rig.shoulders[1].rotation.x = -gait * .7;
+    rig.hips[0].rotation.x = -gait * .7;
+    rig.hips[1].rotation.x = gait * .7;
+    rig.torso.rotation.x = -strike * .22;
+    rig.torso.position.z = strike * .30;
+    rig.torso.position.y = Math.abs(gait) * .03;
+    return;
+  }
   const gait = Math.sin(time * (rig.enemy ? 9 : 12)) * pace;
   rig.hips[0].rotation.x = gait * .63;
   rig.hips[1].rotation.x = -gait * .63;
   rig.shoulders[0].rotation.x = -gait * .38;
-  rig.shoulders[1].rotation.x = gait * .42 - Math.sin(action * Math.PI) * 1.82;
-  rig.shoulders[1].rotation.y = Math.sin(action * Math.PI) * 1.32;
+  rig.shoulders[1].rotation.x = gait * .42 - strike * 1.82;
+  rig.shoulders[1].rotation.y = strike * 1.32;
   rig.torso.rotation.z = lean + Math.sin(time * 2.6) * .016;
-  if (rig.root.scale.x >= 1) rig.torso.position.y = Math.abs(gait) * .035;
+  rig.torso.position.y = Math.abs(gait) * .035;
 }
 
 export function pointRig(rig: Rig, heading: number) {
