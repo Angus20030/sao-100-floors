@@ -84,6 +84,20 @@ export function createWorld(scene, materials) {
         const arr = metal[zone];
         const fine = details[zone];
         arr.push([x, y + h * .5, z, w, h, w, 0x304057, 0]);
+    // Distinct silhouettes: civic cornices, forge vents, observatory ribs, shaft braces, crown fins.
+    for (const side of [-1, 1]) {
+      if (zone === 0) {
+        arr.push([x, y + h * .72, z + side * w * .51, w * 1.12, .24, .32, colors.bronze, 0]);
+      } else if (zone === 1) {
+        arr.push([x + side * w * .32, y + h + 1.5, z, .65, 3, .65, colors.dark, 0]);
+      } else if (zone === 3) {
+        arr.push([x + side * w * .62, y + h * .55, z, .32, h * .95, .42, colors.steel, 0, side * .18]);
+      } else if (zone === 4) {
+        arr.push([x, y + h * .5, z + side * w * .52, .32, h * .85, .26, colors.bronze, 0, side * .28]);
+      } else if (zone === 5) {
+        arr.push([x + side * w * .42, y + h + 1.8, z, .42, 3.6, .75, colors.steel, 0, -side * .16]);
+      }
+    }
         arr.push([x, y + h + .25, z, w + .70, .54, w + .65, colors.dark, 0]);
         arr.push([x, y + h + .72, z, w * .8, .52, w * .8, colors.steel, Math.PI / 4]);
         arr.push([x, y + h + 1.45, z, w * .43, 1.07, w * .43, colors.dark, 0]);
