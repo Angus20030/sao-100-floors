@@ -144,3 +144,7 @@ kbd { display: inline-block; font: 600 .70em/1.35 ui-monospace,monospace; color:
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0s !important; }
 }
+#tasks { white-space:pre-line; text-align:left; font-size:.88rem; line-height:1.75; color:#c6e4e9 }
+#trial { color:#95f2ec; border-color:#62b9bc }
+#weapon { color:#ffda94 }
+#ring-menu { max-height:90vh; overflow:auto }

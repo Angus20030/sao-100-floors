@@ -1,7 +1,7 @@
 // AI-assisted original floor implementation for @Angus20030.
 import * as THREE from 'three/webgpu';
 import { Action } from './controls-camera.js';
-import { BOSS_HP, MAX_HP, PALETTE, PHASES, seedRandom } from './floor.config.js';
+import { BOSS_HP, MAX_HP, PALETTE, PHASES, WEAPONS, WARDEN, seedRandom } from './floor.config.js';
 import { surfaceAt } from './topology.js';
 import { animateRig, createRig, pointRig } from './kitbash-zones.js';
 import type { Rig } from './kitbash-zones.js';
@@ -27,7 +27,7 @@ export type Sfx = 'hit' | 'parry' | 'swing' | 'heal' | 'chime' | 'warning' | 'fo
 interface Events {
   effect(kind: Sfx, x: number, z: number): void;
   message(text: string): void;
-  defeated(boss: boolean): void;
+  defeated(boss: boolean, guard: boolean): void;
   damage(amount: number, big: boolean): void;
 }
 const LIGHT = { windup: .14, strike: .13, recover: .23, damage: 24, motion: 4.1 };
@@ -48,9 +48,24 @@ export function createCombat(scene: THREE.Scene, material: Materials, events: Ev
     createHostile(165, -4.2, 97, 'guard'), createHostile(176, 4, 110, 'guard'),
   ];
   const boss = createHostile(212, 0, BOSS_HP, 'boss');
+  const dial = new THREE.Group();
+  const rim = new THREE.TorusGeometry(.73,.034,8,48);
+  const tick = new THREE.BoxGeometry(.045,.16,.07);
+  dial.add(new THREE.Mesh(rim,material.glow));
+  for(let i=0;i<12;i++) {
+    const a = i*Math.PI/6;
+    const mark = new THREE.Mesh(tick, i%3 ? material.copper : material.ember);
+    mark.position.set(Math.sin(a)*.72,Math.cos(a)*.72,0);
+    mark.rotation.z = -a;
+    dial.add(mark);
+  }
+  dial.position.set(0,1.28,-.34);
+  boss.rig.root.add(dial);
+  dial.visible=false;
   const ally = createRig(scene, material, 'ally');
   ally.root.position.set(9, .02, -2);
-  const party = { hp: MAX_HP, heals: 4, heading: 0, stance: 0, bossHp: BOSS_HP, phase: 0,
+  let side = 1;
+  const party = { secret:false, brake:false, weapon:0, hp: MAX_HP, heals: 4, heading: 0, stance: 0, bossHp: BOSS_HP, phase: 0,
     bossLive: false, clear: false, guarding: false, shake: 0, hurt: 0, levelBonus: 0, combo: 0,
     tell: '', activeTokens: 0, parries: 0, assists: 0, landed: 0, kills: 0 };
   const sparkGeo = new THREE.BoxGeometry(.068, .068, .21);
@@ -134,15 +149,21 @@ export function createCombat(scene: THREE.Scene, material: Materials, events: Ev
     return result;
   }
   function hurtHostile(hostile: Hostile, damage: number, stagger = false) {
-    const boundary = hostile.boss ? Math.floor(BOSS_HP * ([6, 4, 2, 1, 0][party.phase] ?? 0) / 8) : 0;
+    if (!hostile.hp) return;
+    if (party.secret && hostile.boss && party.phase === 2 && !party.brake) {
+      events.message('裝甲鎖定 · 到中央金柱按 E');
+      return;
+    }
+    const boundary = hostile.boss ? party.secret ? [480,240,80,0][party.phase] : Math.floor(BOSS_HP * ([6, 4, 2, 1, 0][party.phase] ?? 0) / 8) : 0;
     hostile.hp = Math.max(boundary, hostile.hp - damage);
     if (hostile.boss) {
       party.bossHp = hostile.hp;
-      if (hostile.hp === boundary && party.phase < PHASES.length - 1) {
+      if (hostile.hp === boundary && party.phase < (party.secret ? 3 : PHASES.length - 1)) {
         party.phase++;
         hostile.stage = 'idle';
         hostile.time = .58;
-        party.tell = PHASES[party.phase].name;
+        party.tell = (party.secret ? WARDEN : PHASES)[party.phase].name;
+        if (party.secret && party.phase === 2) events.message('赫衡：快拉中央制動柄！');
         events.effect('warning', hostile.x, hostile.z);
       }
       if (stagger) {
@@ -162,7 +183,7 @@ export function createCombat(scene: THREE.Scene, material: Materials, events: Ev
       } else {
         party.kills++;
       }
-      events.defeated(hostile.boss);
+      events.defeated(hostile.boss, hostile.homeX >= 99);
     }
   }
 
@@ -192,23 +213,25 @@ export function createCombat(scene: THREE.Scene, material: Materials, events: Ev
     const deltaX = p.x - mob.x, deltaZ = p.z - mob.z;
     const dist = Math.hypot(deltaX, deltaZ);
     mob.rig.root.visible = dist < 56;
-    const config = PHASES[party.phase];
+    const hidden = mob.boss && party.secret;
+    const config = (hidden ? WARDEN : PHASES)[party.phase];
     mob.time -= dt;
     mob.pace = 0;
-    if (mob.stage === 'idle' && dist < (mob.boss ? 26 : 12) && p.x >= 48) {
+    if (mob.stage === 'idle' && dist < (hidden ? 60 : mob.boss ? 26 : 12) && p.x >= 48) {
       mob.heading = Math.atan2(deltaZ, deltaX);
-      const striking = mob.boss ? (party.phase >= 2 ? 7 : 4.9) : 2.05;
+      const striking = hidden && party.phase === 1 ? 60 : hidden && party.phase === 3 ? 14 : mob.boss ? (party.phase >= 2 ? 7 : 4.9) : 2.05;
       if (dist > striking) {
         const speed = mob.boss ? 2.6 : 2.93;
         const nx = mob.x + deltaX / dist * speed * dt;
         const nz = mob.z + deltaZ / dist * speed * dt;
-        const allowed = mob.boss ? nx > 186 && nx < 225 && Math.abs(nz) < 22 :
+        const allowed = hidden ? Math.hypot(nx-160,nz-76)<20 : mob.boss ? nx > 186 && nx < 225 && Math.abs(nz) < 22 :
           Math.abs(nx - mob.homeX) < 10 && Math.abs(nz - mob.homeZ) < 7;
         if (allowed && surfaceAt(nx, nz) !== null) { mob.x = nx; mob.z = nz; mob.pace = .72; }
       } else if (permit && mob.time <= 0) {
         mob.stage = 'windup';
         mob.time = mob.boss ? config.windup : .69;
         mob.angle = mob.heading;
+        if (hidden && party.phase === 1) side *= -1;
         if (mob.boss) { party.tell = config.warning; events.effect('warning', mob.x, mob.z); }
       }
     } else if (mob.stage === 'windup' && mob.time <= 0) {
@@ -217,9 +240,20 @@ export function createCombat(scene: THREE.Scene, material: Materials, events: Ev
       let hit = dist < (mob.boss ? config.reach : 3) && horizontal > -.65;
       if (mob.boss && party.phase === 1) hit = dist > 3.4 && dist < config.reach;
       if (mob.boss && (party.phase === 2 || party.phase === 4)) hit = horizontal > 0 && horizontal < config.reach && lateral < 1.75;
+      if (hidden) {
+        if (party.phase === 1) hit = (p.z - 76) * side > 0;
+        else if (party.phase === 3) {
+          hit = horizontal > 0 && horizontal < config.reach && lateral < 1.75;
+          for (let i=0; i<30; i++) {
+            const x = mob.x + .5*Math.cos(mob.angle), z = mob.z + .5*Math.sin(mob.angle);
+            if (Math.hypot(x-160,z-76)>20) break;
+            mob.x=x; mob.z=z;
+          }
+        } else hit = dist < config.reach;
+      }
       mob.stage = 'recovery'; mob.time = mob.boss ? config.recovery : .95;
       if (hit) damagePlayer(mob.boss ? config.damage : 11, mob, p);
-      if (mob.boss) { party.tell = '破綻 · 可用 Q 切入'; party.shake = Math.max(party.shake, .07); }
+      if (mob.boss && mob.hp) { party.tell = '破綻 · 可用 Q 切入'; party.shake = Math.max(party.shake, .07); }
     } else if (mob.stage === 'recovery' && mob.time <= 0) {
       mob.stage = 'idle'; mob.time = mob.boss ? .52 : .42;
       if (mob.boss) party.tell = '';
@@ -231,6 +265,21 @@ export function createCombat(scene: THREE.Scene, material: Materials, events: Ev
       mob.stage === 'windup' ? -.13 : 0);
   }
 
+  function underground(active: boolean) {
+    reset(MAX_HP,4);
+    party.secret = active; party.brake = false;
+    party.clear = !active; party.bossLive = active; party.phase = 0;
+    party.bossHp = boss.hp = active ? 720 : 0;
+    boss.rig.root.visible = dial.visible = active;
+    pointRig(boss.rig,Math.PI);
+    boss.rig.root.scale.setScalar(active ? 4.25 : 2.2);
+    boss.x = 166; boss.z = 76;
+    boss.rig.root.position.set(166,-6,76);
+    boss.stage = 'idle'; boss.time = .8;
+    startTime = active ? 1.5 : 0;
+    warn.visible = laneGroup.visible = false;
+    side = 1;
+  }
   function triggerBoss() {
     if (party.bossLive || party.clear) return;
     party.bossLive = true; startTime = 2.5; boss.time = .85;
@@ -257,6 +306,7 @@ export function createCombat(scene: THREE.Scene, material: Materials, events: Ev
   function update(p: THREE.Vector3, motionX: number, motionZ: number, yaw: number, sprint: boolean,
     guarding: boolean, input: number, dt: number) {
     elapsed += dt;
+    if (party.secret) dial.rotation.z -= dt*(party.brake ? 0 : .35 + party.phase*.45);
     playParticles(dt);
     startTime = Math.max(0, startTime - dt);
     iframe -= dt; dodgeTime -= dt; dodgeCooldown -= dt; boost -= dt; chainExpiry -= dt;
@@ -302,23 +352,25 @@ export function createCombat(scene: THREE.Scene, material: Materials, events: Ev
     let swing = false;
     if (hitstop > 0) hitstop -= dt;
     else if (strike) {
-      swingTime += dt;
+      swingTime += dt * (party.weapon === 1 ? 1.4 : party.weapon === 2 ? .84 : 1);
       swing = swingTime >= style.windup && swingTime <= style.windup + style.strike;
       if (swing && !didHit) {
-        const target = lockTarget ?? nearest(p, 3);
+        const target = lockTarget ?? nearest(p, 6);
         if (target) {
           const diffX = target.x - p.x, diffZ = target.z - p.z;
-          const range = 1.15 + target.radius + .9;
+          const range = 1.15 + target.radius + .9 + (party.weapon === 3 ? 2 : 0);
           if (Math.hypot(diffX, diffZ) < range && diffX * Math.cos(party.heading) + diffZ * Math.sin(party.heading) > -.15) {
             didHit = true; hitstop = strike === Action.heavy ? .058 : .031;
             party.shake = strike === Action.heavy ? .105 : .055;
             const exposed = target.stage === 'recovery' ? 1.28 : 1;
-            const damage = Math.round(style.damage * (1 + party.levelBonus * ARMOR_BONUS) * exposed * (boost > 0 ? 1.35 : 1));
-            hurtHostile(target, damage, strike === Action.heavy);
+            const base = WEAPONS[party.weapon][1] + (party.weapon === 4 && party.combo % 3 === 2 ? 28 : 0);
+            const damage = Math.round(base * style.damage / 24 * (1 + party.levelBonus * ARMOR_BONUS) * exposed * (boost > 0 ? 1.35 : 1));
+            const before = target.hp;
+            hurtHostile(target, damage, strike === Action.heavy || party.weapon === 2);
             party.combo++; party.landed++; chainExpiry = 3;
             burst(target.x, p.y + 1.06, target.z, strike === Action.heavy ? 65 : 27);
             events.effect('hit', target.x, target.z);
-            events.damage(damage, true);
+            events.damage(before - target.hp, true);
           }
         }
       }
@@ -351,18 +403,22 @@ export function createCombat(scene: THREE.Scene, material: Materials, events: Ev
       if (startTime <= 0) ai(boss, p, dt, true);
     }
     const bossWarn = party.bossLive && !party.clear && boss.stage === 'windup';
-    laneGroup.visible = bossWarn && (party.phase === 2 || party.phase === 4);
-    if (laneGroup.visible) {
-      const range = PHASES[party.phase].reach;
-      laneGroup.position.set(boss.x, boss.rig.root.position.y + .035, boss.z);
+    laneGroup.visible = bossWarn && (party.secret ? party.phase === 1 || party.phase === 3 : party.phase === 2 || party.phase === 4);
+    if (laneGroup.visible && party.secret && party.phase === 1) {
+      laneGroup.position.set(160,-5.91,76+side*12);
+      laneGroup.rotation.y = lane.position.x = 0;
+      lane.scale.set(48,24,1);
+    } else if (laneGroup.visible) {
+      const range = (party.secret ? WARDEN : PHASES)[party.phase].reach;
+      laneGroup.position.set(boss.x, boss.rig.root.position.y + .095, boss.z);
       laneGroup.rotation.y = -boss.angle;
       lane.position.x = range / 2;
       lane.scale.set(range, 3.5, 1);
     }
     warn.visible = bossWarn && !laneGroup.visible;
     if (warn.visible) {
-      warn.position.set(boss.x, boss.rig.root.position.y + .035, boss.z);
-      warn.scale.setScalar(PHASES[party.phase].reach);
+      warn.position.set(boss.x, boss.rig.root.position.y + .095, boss.z);
+      warn.scale.setScalar((party.secret ? WARDEN : PHASES)[party.phase].reach);
     }
     const allyX = p.x - Math.cos(yaw) * 1.9 + Math.sin(yaw) * 1.85;
     const allyZ = p.z - Math.sin(yaw) * 1.9 - Math.cos(yaw) * 1.85;
@@ -391,7 +447,7 @@ export function createCombat(scene: THREE.Scene, material: Materials, events: Ev
     return velocity;
   }
   const canAdvance = () => !mobs[5].hp;
-  return { party, update, triggerBoss, reset, restoreBossClear, canAdvance,
+  return { party, underground, update, triggerBoss, reset, restoreBossClear, canAdvance,
     attackPose: () => strike ? Math.min(.999, swingTime / (strike === Action.heavy ? .92 : .5)) : 0,
     cinematic: () => startTime / 2.5,
     repositionAlly(x: number, z: number) { allyNearX = x - 1; allyNearZ = z - 1; },

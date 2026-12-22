@@ -80,24 +80,43 @@ export function createWorld(scene, materials) {
             metal[zone].push([railX, (side === 2 ? left : right) + 1, z, .17, .14, 8, colors.steel, 0]);
         }
     }
+    // Sublevel clock face and twelve counterweight piers.
+    for (const r of [3.8, 12, 21]) {
+        const ring = individual(scene, new THREE.TorusGeometry(r, .055, 5, 80), materials.glow, 160, -5.95, 76, 1, 1, 1, false);
+        ring.rotation.x = Math.PI / 2;
+    }
+    for (let i = 0; i < 48; i++) {
+        const a = i * Math.PI / 24, x = Math.sin(a), z = Math.cos(a);
+        details[4].push([160 + 20 * x, -5.94, 76 + 20 * z, .23, .06, i % 4 ? .7 : 2, colors.gold, a]);
+        if (i % 4)
+            continue;
+        metal[4].push([160 + 23 * x, 1, 76 + 23 * z, 2, 15, 2, colors.dark, a]);
+        details[4].push([160 + 22 * x, 1, 76 + 22 * z, .35, 13, .3, colors.gold, a]);
+    }
+    individual(scene, beamCylinder, materials.copper, 160, -5.3, 76, .45, 1.4, .45);
+    individual(scene, box, materials.ember, 160, -4.45, 76, .23, .28, 1.5);
     function tower(zone, x, z, w, h, y) {
         const arr = metal[zone];
         const fine = details[zone];
         arr.push([x, y + h * .5, z, w, h, w, 0x304057, 0]);
-    // Distinct silhouettes: civic cornices, forge vents, observatory ribs, shaft braces, crown fins.
-    for (const side of [-1, 1]) {
-      if (zone === 0) {
-        arr.push([x, y + h * .72, z + side * w * .51, w * 1.12, .24, .32, colors.bronze, 0]);
-      } else if (zone === 1) {
-        arr.push([x + side * w * .32, y + h + 1.5, z, .65, 3, .65, colors.dark, 0]);
-      } else if (zone === 3) {
-        arr.push([x + side * w * .62, y + h * .55, z, .32, h * .95, .42, colors.steel, 0, side * .18]);
-      } else if (zone === 4) {
-        arr.push([x, y + h * .5, z + side * w * .52, .32, h * .85, .26, colors.bronze, 0, side * .28]);
-      } else if (zone === 5) {
-        arr.push([x + side * w * .42, y + h + 1.8, z, .42, 3.6, .75, colors.steel, 0, -side * .16]);
-      }
-    }
+        // Distinct silhouettes: civic cornices, forge vents, observatory ribs, shaft braces, crown fins.
+        for (const side of [-1, 1]) {
+            if (zone === 0) {
+                arr.push([x, y + h * .72, z + side * w * .51, w * 1.12, .24, .32, colors.bronze, 0]);
+            }
+            else if (zone === 1) {
+                arr.push([x + side * w * .32, y + h + 1.5, z, .65, 3, .65, colors.dark, 0]);
+            }
+            else if (zone === 3) {
+                arr.push([x + side * w * .62, y + h * .55, z, .32, h * .95, .42, colors.steel, 0, side * .18]);
+            }
+            else if (zone === 4) {
+                arr.push([x, y + h * .5, z + side * w * .52, .32, h * .85, .26, colors.bronze, 0, side * .28]);
+            }
+            else if (zone === 5) {
+                arr.push([x + side * w * .42, y + h + 1.8, z, .42, 3.6, .75, colors.steel, 0, -side * .16]);
+            }
+        }
         arr.push([x, y + h + .25, z, w + .70, .54, w + .65, colors.dark, 0]);
         arr.push([x, y + h + .72, z, w * .8, .52, w * .8, colors.steel, Math.PI / 4]);
         arr.push([x, y + h + 1.45, z, w * .43, 1.07, w * .43, colors.dark, 0]);
@@ -375,6 +394,7 @@ export function createRig(scene, mat, kind) {
         individual(torso, crest, lamp, 0, 1.30, .207, 1, 1, 1, false);
         individual(torso, box, mat.copper, 0, 1.96, -.035, .39, .10, .44).rotation.z = .065;
     }
+    const elbows = [], knees = [];
     const shoulders = [new THREE.Group(), new THREE.Group()];
     const hips = [new THREE.Group(), new THREE.Group()];
     for (let i = 0; i < 2; i++) {
@@ -385,18 +405,25 @@ export function createRig(scene, mat, kind) {
         torso.add(shoulder);
         individual(shoulder, jointGeo, armor, 0, -.035, 0, .17, .14, .16, false);
         individual(shoulder, beamCylinder, mat.cloth, 0, -.215, 0, .092, .28, .084, false);
-        individual(shoulder, box, armor, 0, -.43, 0, .15, .21, .15, false);
+        const elbow = new THREE.Group(), knee = new THREE.Group();
+        elbows.push(elbow);
+        knees.push(knee);
+        shoulder.add(elbow);
+        leg.add(knee);
+        elbow.position.y = -.34;
+        knee.position.y = -.43;
+        individual(elbow, box, armor, 0, -.09, 0, .15, .21, .15, false);
         leg.position.set(side * .14, .90, 0);
         root.add(leg);
         individual(leg, beamCylinder, armor, 0, -.20, 0, .095, .42, .102, false);
         individual(leg, jointGeo, mat.cloth, 0, -.43, .02, .096, .105, .10, false);
-        individual(leg, box, armor, 0, -.63, -.005, .16, .34, .17, false);
-        individual(leg, box, mat.cloth, 0, -.835, .062, .19, .128, .26, false);
+        individual(knee, box, armor, 0, -.20, -.005, .16, .34, .17, false);
+        individual(knee, box, mat.cloth, 0, -.405, .062, .19, .128, .26, false);
     }
-    const hand = shoulders[1];
-    const blade = individual(hand, box, mat.armor, 0, -.56, .77, .065, .115, 1.15, false);
-    const edge = individual(hand, box, lamp, .034, -.56, .80, .008, .035, 1.07, false);
-    const guard = individual(hand, box, mat.copper, 0, -.56, .214, .25, .065, .045, false);
+    const hand = elbows[1];
+    const blade = individual(hand, box, mat.armor, 0, -.22, .77, .065, .115, 1.15, false);
+    const edge = individual(hand, box, lamp, .034, -.22, .80, .008, .035, 1.07, false);
+    const guard = individual(hand, box, mat.copper, 0, -.22, .214, .25, .065, .045, false);
     if (kind === 'npc' || kind === 'beast') {
         blade.visible = false;
         edge.visible = false;
@@ -409,10 +436,15 @@ export function createRig(scene, mat, kind) {
     }
     scene.add(root);
     addRigBatch(scene, root);
-    return { root, torso, shoulders, hips, blade, enemy };
+    return { root, torso, shoulders, hips, blade, enemy, elbows, knees };
 }
 export function animateRig(rig, time, pace, action, lean = 0) {
     const gait = Math.sin(time * (rig.enemy ? 9 : 12)) * pace;
+    for (let i = 0; i < 2; i++) {
+        const lift = Math.max(0, (i ? 1 : -1) * Math.cos(time * (rig.enemy ? 9 : 12))) * pace;
+        rig.knees[i].rotation.x = lift * .82;
+        rig.elbows[i].rotation.x = -.12 - lift * .48 - Math.sin(action * Math.PI) * .38;
+    }
     rig.hips[0].rotation.x = gait * .63;
     rig.hips[1].rotation.x = -gait * .63;
     rig.shoulders[0].rotation.x = -gait * .38;

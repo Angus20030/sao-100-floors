@@ -43,3 +43,15 @@ export function seedRandom(seed: number) {
     return seed / 4294967296;
   };
 }
+
+export const WEAPONS = [
+  ['鋼刃', 24, '標準', 'steel-sword'], ['子午細劍', 32, '快速刺擊', 'meridian'],
+  ['鉚火重劍', 48, '破架勢', 'rivet'], ['承重長槍', 38, '延伸射程', 'pike'],
+  ['零刻星鋼劍', 56, '每三擊追加 28', 'zero'],
+] as const;
+export const WARDEN = [
+  { name:'承重臂', warning:'橫掃 · 退離紅圈', windup:1.1, reach:6, damage:18, recovery:1.1 },
+  { name:'配重槽', warning:'避開紅色半場', windup:1.3, reach:21, damage:22, recovery:1.3 },
+  { name:'制動鼓', warning:'震地 · 退到外圍', windup:1.2, reach:6, damage:24, recovery:1.4 },
+  { name:'第零刻', warning:'衝撞 · 離開紅線', windup:1.4, reach:15, damage:30, recovery:1.6 },
+] as const;

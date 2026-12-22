@@ -1,6 +1,6 @@
 // AI-assisted original floor implementation for @Angus20030.
 import type { Sfx } from './combat-ai.js';
-import { MAX_HP, seedRandom } from './floor.config.js';
+import { MAX_HP, seedRandom, WEAPONS } from './floor.config.js';
 
 export function element<T extends HTMLElement>(id: string) {
   const node = document.getElementById(id);
@@ -30,7 +30,20 @@ export function createHud() {
   const skillText = element('smith-text');
   const notch = element('smith-needle');
   const meter = element('smith-meter');
-  const pip = Array.from(boss.querySelectorAll<HTMLElement>('.boss-track i'));
+  let pip = Array.from(boss.querySelectorAll<HTMLElement>('.boss-track i'));
+  function bars(secret: boolean) {
+    const track = boss.querySelector<HTMLElement>('.boss-track')!;
+    const count = secret ? 9 : 8;
+    track.style.gridTemplateColumns = 'repeat(' + count + ',1fr)';
+    track.replaceChildren(...Array.from({length: count}, () => {
+      const span = document.createElement('span');
+      span.append(document.createElement('i'));
+      return span;
+    }));
+    pip = Array.from(track.querySelectorAll('i'));
+    boss.querySelector('strong')!.textContent = secret ? 'Lv.110 奧爾格' : '星穹鋼鐵帝王';
+  }
+  bars(false);
   const hits = Array.from(root.querySelectorAll<HTMLElement>('.floating-hit'));
   const lifetime = new Float32Array(hits.length);
   const shifts = new Float32Array(hits.length);
@@ -97,7 +110,7 @@ export function createHud() {
       hits[i].style.opacity = String(Math.min(1, lifetime[i] * 4));
     }
   }
-  return { message, damage, location, stats, smith, tick };
+  return { bars, message, damage, location, stats, smith, tick };
 }
 
 function setText(node: HTMLElement, value: string) {
@@ -176,6 +189,7 @@ export function createSound() {
 }
 
 interface Progress {
+  weapons: number; equipped: number; teeth: number; core: boolean; gate: boolean;
   story: number;
   records: number;
   shortcut: boolean;
@@ -188,6 +202,7 @@ interface Progress {
   permadeath: boolean;
 }
 const EMPTY: Progress = {
+  weapons: 1, equipped: 0, teeth: 0, core: false, gate: false,
   story: 0, records: 0, shortcut: false, forged: 0, coins: 120,
   heals: 4, bossCleared: false, completed: false, lives: 0, permadeath: false,
 };
@@ -212,6 +227,9 @@ export function createSave() {
         const data = request.result;
         if (data?.schema_version !== '1.0' || data?.progression?.current_floor !== 84) return resolve(undefined);
         resolve({
+          weapons: data.world_flags.f084_weapons ?? 1, equipped: data.world_flags.f084_equipped ?? 0,
+          teeth: data.world_flags.f084_teeth ?? 0, core: !!data.world_flags.zero_warden_clear,
+          gate: !!data.world_flags.zero_gate_open,
           story: data.world_flags.f084_story, records: data.world_flags.f084_records,
           shortcut: data.world_flags.f084_shortcut, forged: data.world_flags.f084_forged,
           coins: data.player.col, heals: data.inventory.crystals.healing,
@@ -235,10 +253,15 @@ export function createSave() {
       progression: { current_floor: 84, unlocked_floors: progress.completed ? [84, 85] : [84],
         cleared_bosses: progress.bossCleared ? [84] : [],
         last_attack_bonuses: progress.bossCleared ? ['f084-zero-ratchet'] : [] },
-      inventory: { equipped: { main_hand: 'f084-steel-sword' },
-        items: [{ item_id: 'f084-steel-sword', qty: 1, enhance_level: progress.forged }],
+      inventory: { equipped: { main_hand: 'f084-' + WEAPONS[progress.equipped][3] },
+        items: WEAPONS.flatMap((w,i) => progress.weapons & (1 << i) ?
+          [{item_id:'f084-' + w[3], qty:1, enhance_level:progress.forged}] : []),
         crystals: { healing: progress.heals } },
-      world_flags: { f084_story: progress.story, f084_records: progress.records,
+      world_flags: { f084_weapons: progress.weapons, f084_equipped: progress.equipped, f084_teeth: progress.teeth,
+        zero_chart_complete: !!(progress.weapons & 2), zero_shortcut_ready: !!(progress.weapons & 4),
+        zero_archive_restored: !!(progress.weapons & 8), zero_gate_open: progress.gate,
+        zero_warden_clear: progress.core, zero_blade_unlocked: !!(progress.weapons & 16),
+        f084_story: progress.story, f084_records: progress.records,
         f084_shortcut: progress.shortcut, f084_forged: progress.forged, f084_completed: progress.completed,
         f084_lives: progress.lives, f084_permadeath: progress.permadeath },
     };

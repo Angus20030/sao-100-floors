@@ -43,9 +43,10 @@
         <p class="title-eyebrow">AINCRAD <span></span> FLOOR 084</p>
         <h1 id="game-title">星穹鋼鐵之城</h1>
         <p class="title-en" lang="en">ASTRAL STEEL CITADEL</p>
-        <p class="title-story">跟著風橋的警鐘穿越鋼環，讓巨鏡停在刻線上。東面的天梯還在等人解鎖。</p>
+        <p class="title-story">被遺忘的第零刻 ｜ 三份星圖指向城下的封存機械。直闖模式提供三把武器，不寫入存檔。</p>
         <div class="title-actions">
           <button id="start" type="button" disabled>開始探索 <span>↗</span></button>
+          <button id="trial" type="button" disabled>直闖隱藏 Boss</button>
           <button id="continue" type="button" hidden disabled>繼續存檔</button>
         </div>
         <label class="iron"><input id="iron" type="checkbox"> 一命封存</label>
@@ -60,6 +61,7 @@
       <div class="top">
         <div class="location-chip"><span>084</span><div><small>目前位置</small><strong id="location">星穹王城</strong></div></div>
         <div class="unit-actions">
+          <button type="button" id="weapon">鋼刃</button>
           <button type="button" id="audio" aria-pressed="false">聲音</button>
           <button type="button" data-control="menu">選單</button>
         </div>
@@ -113,7 +115,7 @@
       <div class="ring-plate">
         <p class="title-eyebrow">FLOOR 084</p>
         <h2 id="menu-title">旅人選單</h2>
-        <p id="journal"></p>
+        <p id="journal"></p><p id="tasks"></p>
         <div class="menu-buttons"><button id="menu-resume" type="button">返回遊戲</button><button id="menu-save" type="button">儲存進度</button></div>
       </div>
     </dialog>

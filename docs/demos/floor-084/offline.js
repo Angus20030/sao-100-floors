@@ -1,5 +1,5 @@
 // Cache only the assets needed by the local single-player floor.
-const cacheName = 'floor-084-v1.0.0';
+const cacheName = 'floor-084-v2-zero-1';
 const local = new URL('./', self.location.href);
 const sharedLogin = new URL('../../shared/link-start-login.js', local);
 // Shell revision 1.0.2: refresh mission prompts and collection progress while retaining cached CDN dependencies.

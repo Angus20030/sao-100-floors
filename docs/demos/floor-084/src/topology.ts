@@ -20,6 +20,7 @@ export const TOPOLOGY = Array.from({ length: SIZE }, (_, row) => (
   Array.from({ length: SIZE }, (_, col) => {
     const zone = ZONES.find(z => col >= z.from && col <= z.to);
     if (!zone) return '.';
+    if (row >= 23 && row <= 28 && col >= 17 && col <= 22) return 'U';
     const offset = row - 16;
     if ((row === 13 && col >= 6 && col <= 19) ||
         ((col === 6 || col === 19) && offset >= -3 && offset < 0)) return 'G';
@@ -48,7 +49,7 @@ for (let row = 0; row < SIZE; row++) {
     const zone = ZONES.findIndex(z => col >= z.from && col <= z.to);
     const cell: Cell = {
       row, col, x: (col + .5) * CELL, z: (row - 16) * CELL,
-      left: edgeHeight(zone, col), right: edgeHeight(zone, col + 1), zone, symbol,
+      left: symbol === 'U' ? -6 : edgeHeight(zone, col), right: symbol === 'U' ? -6 : edgeHeight(zone, col + 1), zone, symbol,
       edge: [
         TOPOLOGY[row - 1]?.[col] === '.', TOPOLOGY[row + 1]?.[col] === '.',
         TOPOLOGY[row][col - 1] === '.', TOPOLOGY[row][col + 1] === '.',

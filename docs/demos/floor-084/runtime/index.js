@@ -2,7 +2,7 @@
 import * as THREE from 'three/webgpu';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Action, createCameraRig, createControls, createMover } from './controls-camera.js';
-import { BOSS_HP, MAX_HP, PHASES, PLAYER_START, SPOTS, STEP, ZONES } from './floor.config.js';
+import { BOSS_HP, MAX_HP, PHASES, PLAYER_START, SPOTS, STEP, ZONES, WEAPONS, WARDEN } from './floor.config.js';
 import { createEnvironment, createMaterials } from './environment.js';
 import { createCombat } from './combat-ai.js';
 import { createHud, createSave, createSound, element } from './hud-audio.js';
@@ -68,6 +68,36 @@ async function mount() {
     ];
     const hud = createHud(), controls = createControls(canvas, game), sound = createSound(), save = createSave();
     const progress = save.progress;
+    const trial = element('trial');
+    let practice = false;
+    const weapon = element('weapon');
+    function equip(id) {
+        party.weapon = progress.equipped = id;
+        const [name, power, skill] = WEAPONS[id];
+        weapon.textContent = name + ' ⇄';
+        weapon.title = '換武器 · V';
+        player.blade.scale.set(id === 2 ? .16 : .065, id === 2 ? .26 : .1, id === 3 ? 2.9 : 1.15);
+        player.blade.position.z = .2 + player.blade.scale.z / 2;
+        return name + ' · ' + power + ' ATK · ' + skill;
+    }
+    function cycle() {
+        if (gameState.mode !== 'play')
+            return;
+        let id = progress.equipped;
+        do {
+            id = (id + 1) % WEAPONS.length;
+        } while (!(progress.weapons & (1 << id)));
+        hud.message(equip(id));
+        persist();
+    }
+    weapon.addEventListener('click', cycle, { signal });
+    window.addEventListener('keydown', e => { if (e.code === 'KeyV' && !e.repeat)
+        cycle(); }, { signal });
+    function award(id, line) {
+        progress.weapons |= 1 << id;
+        hud.message(line + ' ｜ ' + equip(id), 5);
+        persist();
+    }
     let canLoad = false;
     let storageAvailable = true;
     try {
@@ -93,7 +123,18 @@ async function mount() {
         effect(kind, x, z) { sound.effect(kind, (z - mover.at.z) / 12 + (x - mover.at.x) / 42); },
         message: hud.message,
         damage: hud.damage,
-        defeated(boss) {
+        defeated(boss, guard) {
+            if (boss && party.secret) {
+                hud.message(progress.core ? '重戰完成 · 按 E 返回工棚' : '奧爾格：承重完成。全員……安全。取得守望者核心。', 6);
+                progress.core = true;
+                persist();
+                return;
+            }
+            if (!boss && guard && !(progress.weapons & 4) && progress.teeth < 2) {
+                progress.teeth++;
+                hud.message('制動棘齒 ' + progress.teeth + '/2');
+                persist();
+            }
             progress.coins += boss ? 250 : 25;
             if (!boss)
                 return;
@@ -106,7 +147,7 @@ async function mount() {
     const party = combat.party;
     const near = (x, z, radius = 3.2) => (mover.at.x - x) ** 2 + (mover.at.z - z) ** 2 <= radius * radius;
     function persist() {
-        if (!storageAvailable)
+        if (practice || !storageAvailable)
             return;
         progress.heals = party.heals;
         const writing = save.write(party.hp, playerId, party.landed);
@@ -140,7 +181,31 @@ async function mount() {
         for (let i = 0; i < 3; i++)
             highlights[6 + i].visible = (progress.records & (1 << i)) === 0;
     }
+    function travel(x, z) {
+        mover.warp(x, surfaceAt(x, z) ?? 0, z);
+        combat.repositionAlly(x, z);
+        controls.state.yaw = 0;
+        cameraRig.cut();
+        syncGates();
+    }
+    function descend() {
+        combat.underground(true);
+        hud.bars(true);
+        travel(150, 76);
+        hud.message('岑曜：記錄被刪掉的那一秒，它替全城扛住了墜落的配重。', 5);
+    }
     function checkpoint(reload = false) {
+        equip(progress.equipped);
+        if (party.secret) {
+            if (!party.clear)
+                descend();
+            else {
+                combat.underground(false);
+                hud.bars(false);
+                travel(41, -3);
+            }
+            return;
+        }
         const x = progress.story >= 4 ? 181 : progress.story >= 2 ? 116 : PLAYER_START[0];
         const z = 0;
         mover.warp(x, surfaceAt(x, z) ?? 0, z);
@@ -154,6 +219,10 @@ async function mount() {
         syncGates();
     }
     function selectInteraction() {
+        if (party.secret)
+            return party.clear ? 14 : party.phase === 2 && !party.brake && near(160, 76, 4) ? 13 : 0;
+        if (progress.story >= 3 && near(...SPOTS.worker))
+            return 12;
         if (near(...SPOTS.exit, 4.5))
             return 11;
         if (progress.story < 4 && near(...SPOTS.brake, 4.3))
@@ -180,12 +249,15 @@ async function mount() {
     function label(i) {
         switch (i) {
             case 1: return '聽取風橋警鐘';
-            case 2: return '和陸鉚交談';
+            case 12: return progress.weapons & 8 ? '和赫衡交談' : '與赫衡復原事故紀錄';
+            case 13: return '拉下制動柄';
+            case 14: return '帶核心回工棚';
+            case 2: return progress.core && !(progress.weapons & 16) ? '交付核心給陸鉚' : '和陸鉚交談';
             case 3: return smithStart >= 0 ? '敲擊鍛造環' : '在鉚爐強化武器';
             case 4:
             case 5:
             case 6: return '拾取觀測記錄';
-            case 7: return progress.story >= 2 ? '和岑曜交談' : '校準子午巨鏡';
+            case 7: return progress.bossCleared && (progress.weapons & 14) === 14 ? '進入地下禁區' : progress.story >= 2 ? '和岑曜交談' : '校準子午巨鏡';
             case 8: return '解開外殼檢修路制動';
             case 9: return '解開吊籠，救出工人';
             case 10: return '拉下配重井制動柄';
@@ -194,6 +266,13 @@ async function mount() {
         }
     }
     function objectives() {
+        if (party.secret)
+            return party.clear ? '按 E 回工棚，再按 E 與陸鉚交談' :
+                party.phase === 2 && !party.brake ? '靠近中央金柱按 E 解除裝甲' : '擊敗奧爾格 · V 換武器';
+        if (progress.core && !(progress.weapons & 16))
+            return '將核心交給工棚的陸鉚';
+        if (progress.bossCleared && !progress.core)
+            return (progress.weapons & 14) === 14 ? '回觀星台找岑曜開啟禁區' : '支線：按 Tab 查看武器任務，或往東離開';
         if (progress.completed)
             return '星穹鋼鐵之城已攻略';
         if (progress.bossCleared)
@@ -216,7 +295,40 @@ async function mount() {
             case 1:
                 hud.message('兩聲急鐘後風向轉換。逆風時靠內欄通過。');
                 break;
+            case 12:
+                if (!(progress.weapons & 8))
+                    award(3, '赫衡：事故當晚，守望者撐住了整座城。');
+                else
+                    hud.message('赫衡：制動鼓的開關在地下井正中央。');
+                break;
+            case 13:
+                party.brake = true;
+                hud.message('制動鼓已解除 · 集中攻擊！');
+                break;
+            case 14:
+                combat.underground(false);
+                hud.bars(false);
+                travel(41, -3);
+                hud.message('按 E 與陸鉚交談');
+                break;
             case 2:
+                if (progress.core && !(progress.weapons & 16)) {
+                    award(4, '陸鉚：讓它守護過的人，記得它的名字。');
+                    break;
+                }
+                if (progress.shortcut && progress.teeth >= 2 && !(progress.weapons & 4)) {
+                    progress.teeth -= 2;
+                    award(2, '陸鉚：棘齒咬合了。這是它留下的鋼。');
+                    break;
+                }
+                if (progress.weapons & 16) {
+                    hud.message('陸鉚：第零刻已刻回鐘面。回觀星台可重戰。');
+                    break;
+                }
+                if (progress.story && !(progress.weapons & 4)) {
+                    hud.message('陸鉚：打開配重井北側捷徑，帶回兩枚守衛的制動棘齒。');
+                    break;
+                }
                 if (progress.story === 0) {
                     progress.story = 1;
                     persist();
@@ -286,6 +398,14 @@ async function mount() {
                     persist();
                     hud.message('岑曜：停車銷已釋放。配重井的路打開了。', 4.3);
                 }
+                else if (progress.records === 7 && !(progress.weapons & 2)) {
+                    award(1, '岑曜：三張星圖都少了同一秒。');
+                }
+                else if (progress.bossCleared && (progress.weapons & 14) === 14) {
+                    progress.gate = true;
+                    descend();
+                    persist();
+                }
                 else
                     hud.message(progress.records === 7 ? '岑曜：三個觀測點已校對。橋上每五秒轉一次風。' : '岑曜：記得找齊三張觀測記錄。');
                 break;
@@ -342,6 +462,15 @@ async function mount() {
             menu.showModal();
             gameState.mode = 'menu';
             element('journal').textContent = objectives();
+            element('tasks').textContent = [
+                '第零刻 ｜ V 換武器 · ' + WEAPONS[party.weapon][0],
+                (progress.weapons & 2 ? '✓' : '◇') + ' 岑曜 · 王城東北、風橋東南、鏡台東北的星圖 ' + progress.records.toString(2).replace(/0/g, '').length + '/3',
+                (progress.weapons & 4 ? '✓' : '◇') + ' 陸鉚 · 檢修捷徑' + (progress.shortcut ? '已開' : '未開') + (progress.weapons & 4 ? ' · 已交付' : ' · 棘齒 ' + progress.teeth + '/2'),
+                (progress.weapons & 8 ? '✓' : '◇') + ' 赫衡 · 救人後在吊籠旁再交談',
+                (progress.bossCleared ? '✓' : '◇') + ' 擊敗鋼鐵帝王，攜三武器回觀星台',
+                (progress.weapons & 16 ? '✓' : '◇') + ' 擊敗奧爾格，回工棚找陸鉚'
+            ].join('\n');
+            element('menu-save').hidden = practice;
         }
         sound.effect('chime', 0);
     }
@@ -440,8 +569,8 @@ async function mount() {
         if (elapsedMs >= 95) {
             lastHudAt = timestamp;
             const zone = ZONES.find(z => mover.at.x < (z.to + 1) * 8) ?? ZONES[6];
-            hud.location(zone.name, objectives(), hint, Math.min(1, Math.max(0, mover.at.x / 239)));
-            hud.stats(party.hp, party.heals, progress.coins, party.combo, party.bossLive && !party.clear ? PHASES[party.phase].name : '', party.bossHp / BOSS_HP, party.stance, party.tell, party.hurt, Boolean(combat.getTarget()));
+            hud.location(party.secret ? "第零刻・地下禁區" : zone.name, objectives(), hint, Math.min(1, Math.max(0, mover.at.x / 239)));
+            hud.stats(party.hp, party.heals, progress.coins, party.combo, party.bossLive && !party.clear ? (party.secret ? WARDEN : PHASES)[party.phase].name : '', party.bossHp / (party.secret ? 720 : BOSS_HP), party.stance, party.tell, party.hurt, Boolean(combat.getTarget()));
             sound.mix(mover.at.x >= 72 && mover.at.x < 104, party.bossLive && !party.clear, party.hp < 20);
         }
         hud.smith(smithStart >= 0 && gameState.mode === 'play', smithNeedle(), hitsAtSmith);
@@ -467,11 +596,15 @@ async function mount() {
         sound.start();
         if (!continued) {
             save.reset();
-            progress.permadeath = iron.checked;
+            progress.permadeath = !practice && iron.checked;
+            if (practice)
+                Object.assign(progress, { story: 4, bossCleared: true, records: 7, shortcut: true, weapons: 15, equipped: 3, gate: true });
         }
         if (!storageAvailable)
             hud.message('瀏覽器不允許存檔，這次可繼續單機遊玩。');
         checkpoint(continued);
+        if (practice)
+            descend();
         player.root.position.copy(mover.at);
         const launch = login.launchLinkStartLogin({
             floorNumber: 84, floorTitle: '星穹鋼鐵之城', floorSubtitle: 'ASTRAL STEEL CITADEL',
@@ -498,6 +631,10 @@ async function mount() {
         status.dataset.error = 'true';
         console.error('Floor 084 could not start', error);
     }
+    trial.addEventListener('click', () => { if (gameState.mode === 'cover') {
+        practice = true;
+        void enter(false);
+    } }, { signal });
     start.addEventListener('click', () => { void enter(false); }, { signal });
     resume.addEventListener('click', () => { void enter(true); }, { signal });
     returnButton.addEventListener('click', () => {
@@ -538,7 +675,7 @@ async function mount() {
             hp: party.hp, bossHp: party.bossHp, phase: party.phase, bossActive: party.bossLive,
             hpFlasks: party.heals, guard: party.guarding, tell: party.tell, parries: party.parries,
             assists: party.assists, strikesHit: party.landed, kills: party.kills, activeTokens: party.activeTokens,
-            cleared: progress.bossCleared, completed: progress.completed, hint,
+            secret: party.secret, brake: party.brake, weapon: party.weapon, core: progress.core, weapons: progress.weapons, teeth: progress.teeth, cleared: progress.bossCleared, completed: progress.completed, hint,
         };
     }
     function auditGroundingRayCasts() {
@@ -613,7 +750,7 @@ async function mount() {
     gameState.mode = 'cover';
     status.textContent = '離線單機 · 本機存檔';
     start.disabled = false;
-    resume.disabled = false;
+    trial.disabled = resume.disabled = false;
     resume.hidden = !canLoad || (progress.permadeath && progress.lives > 0);
 }
 void mount().catch(error => {
