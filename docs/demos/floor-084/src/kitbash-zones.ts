@@ -1,5 +1,6 @@
 // AI-assisted original floor implementation for @Angus20030.
 import * as THREE from 'three/webgpu';
+import { float, uv } from 'three/tsl';
 import { CELL, PALETTE, SPOTS, ZONES, seedRandom } from './floor.config.js';
 import { CELLS, surfaceAt } from './topology.js';
 import type { Materials } from './environment.js';
@@ -572,10 +573,38 @@ export function createRig(scene: THREE.Scene, mat: Materials, kind: RigKind): Ri
       individual(hand, box, mat.copper, 0, -.40, 0, .125, .12, .125, false);
       break;
     }
-    case 'ally':
+    case 'ally': {
+      // Rivet-guard companion, the demo for the character pass: segmented chest
+      // plates over the round core, layered friendly pauldrons with lamp strips,
+      // exposed elbow and knee pistons, a crest fin, and the round shield.
+      for (let k = 0; k < 3; k++) {
+        const band = individual(torso, box, look.plate, 0, 1.36 - k * .085, .125 - k * .012, .33 - k * .03, .07, .10, false);
+        band.rotation.x = .18;
+        individual(torso, box, mat.copper, 0, 1.33 - k * .085, .178 - k * .012, .30 - k * .03, .012, .012, false);
+      }
+      individual(torso, box, look.plate, 0, 1.25, -.12, .30, .24, .06, false);
+      individual(torso, box, look.lamp, 0, 1.30, -.155, .05, .14, .012, false);
+      individual(torso, box, look.plate, 0, 1.70, -.01, .03, .08, .17, false).rotation.x = -.25;
+      individual(torso, box, look.lamp, 0, 1.745, -.03, .012, .02, .12, false).rotation.x = -.25;
+      for (let i = 0; i < 2; i++) {
+        const side = i === 0 ? -1 : 1;
+        const shoulder = shoulders[i], leg = hips[i];
+        for (let k = 0; k < 2; k++) {
+          const pad = individual(shoulder, box, look.plate, side * (.03 + k * .03), .07 - k * .07, 0, .20 - k * .03, .045, .21 - k * .02, false);
+          pad.rotation.z = side * (.35 + k * .2);
+        }
+        individual(shoulder, box, look.lamp, side * .085, .045, .108, .07, .016, .012, false).rotation.z = side * .4;
+        individual(shoulder, beamCylinder, mat.copper, 0, -.30, -.07, .022, .22, .022, false);
+        individual(shoulder, beamCylinder, mat.armor, 0, -.23, -.07, .032, .09, .032, false);
+        individual(leg, beamCylinder, mat.copper, 0, -.42, .095, .022, .26, .022, false);
+        individual(leg, beamCylinder, mat.armor, 0, -.34, .095, .034, .10, .034, false);
+        individual(leg, box, look.plate, 0, -.43, .07, .11, .09, .05, false);
+      }
       individual(offHand, disc, look.plate, -.07, -.40, .04, .21, .035, .21, false).rotation.z = Math.PI / 2;
       individual(offHand, ring, look.lamp, -.09, -.40, .04, .21, .21, .4, false).rotation.y = Math.PI / 2;
+      individual(offHand, disc, mat.copper, -.095, -.40, .04, .07, .02, .07, false).rotation.z = Math.PI / 2;
       break;
+    }
     case 'guard':
       // overseer: slit helmet, counterweight pack, heavy cleaver
       individual(torso, box, look.plate, 0, 1.62, 0, .23, .22, .23, false);
@@ -608,12 +637,36 @@ export function createRig(scene: THREE.Scene, mat: Materials, kind: RigKind): Ri
       break;
   }
   if (kind === 'boss') root.scale.setScalar(2.2);
+  if (kind !== 'boss') {
+    // soft contact shadow, so the feet read as planted on grating and stairs
+    individual(root, disc, contactShadow(), 0, .012, .02, kind === 'beast' ? .42 : .34, .004, kind === 'beast' ? .62 : .30, false);
+  }
   scene.add(root);
   addRigBatch(scene, root);
   return { root, torso, shoulders, hips, blade, enemy, kind };
 }
 
-export function animateRig(rig: Rig, time: number, pace: number, action: number, lean = 0) {
+let shadowMaterial: THREE.Material | null = null;
+function contactShadow() {
+  if (!shadowMaterial) {
+    const m = new THREE.MeshBasicNodeMaterial({ color: 0x05080e, transparent: true, depthWrite: false });
+    m.opacityNode = float(1).sub(uv().sub(.5).length().mul(2)).clamp(0, 1).mul(.42);
+    m.polygonOffset = true; m.polygonOffsetFactor = -1;
+    shadowMaterial = m;
+  }
+  return shadowMaterial;
+}
+
+// Optional pose for rigs that opt in (the companion for now). Without it the
+// shared animation stays exactly as before for every other rig.
+export interface RigPose { guard?: boolean; heavy?: boolean }
+const guardBlend = new WeakMap<Rig, number>();
+
+export function animateRig(rig: Rig, time: number, pace: number, action: number, lean = 0, pose?: RigPose) {
+  if (pose && rig.kind !== 'beast') {
+    animatePosed(rig, time, pace, action, lean, pose);
+    return;
+  }
   const strike = Math.sin(action * Math.PI);
   if (rig.kind === 'beast') {
     const gait = Math.sin(time * 11) * pace;
@@ -634,6 +687,37 @@ export function animateRig(rig: Rig, time: number, pace: number, action: number,
   rig.shoulders[1].rotation.y = strike * 1.32;
   rig.torso.rotation.z = lean + Math.sin(time * 2.6) * .016;
   rig.torso.position.y = Math.abs(gait) * .035;
+}
+
+function animatePosed(rig: Rig, time: number, pace: number, action: number, lean: number, pose: RigPose) {
+  const [offArm, swordArm] = rig.shoulders;
+  const gait = Math.sin(time * 12) * pace;
+  const g = (guardBlend.get(rig) ?? 0) + ((pose.guard ? 1 : 0) - (guardBlend.get(rig) ?? 0)) * .22;
+  guardBlend.set(rig, g);
+  // heavy: overhead wind-up for the first 30% of the swing, then a downward cut;
+  // light: the original symmetric swing
+  let raise = 0, cut = Math.sin(action * Math.PI);
+  if (pose.heavy && action > 0) {
+    raise = action < .3 ? Math.sin(action / .3 * Math.PI / 2) : Math.max(0, 1 - (action - .3) / .15);
+    cut = action < .3 ? 0 : Math.sin((action - .3) / .7 * Math.PI);
+  }
+  // idle: slow weight shift from foot to foot when standing
+  const still = Math.max(0, 1 - pace * 4);
+  const shift = Math.sin(time * 1.15) * still;
+  rig.hips[0].rotation.x = gait * .63 + g * .25;
+  rig.hips[1].rotation.x = -gait * .63 - g * .35;
+  rig.hips[0].rotation.z = shift * .035;
+  rig.hips[1].rotation.z = shift * .035;
+  rig.torso.position.x = shift * .02;
+  rig.torso.position.y = Math.abs(gait) * .035 - g * .05 + still * Math.sin(time * 2.3) * .004;
+  rig.torso.rotation.x = g * .1 - raise * .12 + cut * .08;
+  rig.torso.rotation.z = lean + shift * .025 + Math.sin(time * 2.6) * .016;
+  // shield arm: swings when walking, comes across the chest when guarding
+  offArm.rotation.set(-gait * .38 * (1 - g) - g * Math.PI / 2, 0, -.10 + g * (Math.PI / 2 + .10));
+  offArm.position.z = g * .22;
+  // sword arm: guard holds the blade up and forward, heavy lifts it overhead
+  swordArm.rotation.x = gait * .42 * (1 - g) - g * .85 - raise * 2.5 - cut * 1.82;
+  swordArm.rotation.y = cut * 1.32 * (pose.heavy ? .45 : 1);
 }
 
 export function pointRig(rig: Rig, heading: number) {

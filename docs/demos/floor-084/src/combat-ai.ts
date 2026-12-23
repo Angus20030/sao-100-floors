@@ -388,7 +388,10 @@ export function createCombat(scene: THREE.Scene, material: Materials, events: Ev
     ally.root.visible = allyFloor !== null;
     ally.root.position.set(allyNearX, allyFloor ?? p.y, allyNearZ);
     pointRig(ally, party.heading);
-    animateRig(ally, elapsed, inputLength, boost > 1.65 ? .55 : 0);
+    // The companion mirrors the player's guard and swings (heavy ones with a
+    // visible wind-up); this is animation only, hits and timing are unchanged.
+    const allyAction = boost > 1.65 ? .55 : strike ? Math.min(.999, swingTime / (strike === Action.heavy ? .92 : .5)) : 0;
+    animateRig(ally, elapsed, inputLength, allyAction, 0, { guard: party.guarding, heavy: strike === Action.heavy && boost <= 1.65 });
     slash.visible = swing && !party.guarding && p.x >= 41;
     if (slash.visible) {
       slash.position.set(p.x + Math.cos(party.heading) * 1.05, p.y + 1.04, p.z + Math.sin(party.heading) * 1.05);
