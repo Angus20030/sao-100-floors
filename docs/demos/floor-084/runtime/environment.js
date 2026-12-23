@@ -52,7 +52,9 @@ export function createMaterials() {
 export async function createEnvironment(canvas, camera, economical) {
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(PALETTE.sky);
-    scene.fogNode = fog(tslColor(PALETTE.fog), rangeFogFactor(63, 430));
+    // The haze starts later and ends past the far arc of the ring, which stays
+    // readable as a silhouette across the central abyss.
+    scene.fogNode = fog(tslColor(PALETTE.fog), rangeFogFactor(110, 1150));
     const renderer = new THREE.WebGPURenderer({ canvas, antialias: false, forceWebGL: economical });
     renderer.toneMapping = THREE.AgXToneMapping;
     renderer.toneMappingExposure = .88;

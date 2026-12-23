@@ -1,5 +1,5 @@
 // Cache only the assets needed by the local single-player floor.
-const cacheName = 'floor-084-v1.0.1';
+const cacheName = 'floor-084-v1.0.2';
 const local = new URL('./', self.location.href);
 const sharedLogin = new URL('../../shared/link-start-login.js', local);
 // Shell revision 1.0.2: refresh mission prompts and collection progress while retaining cached CDN dependencies.
@@ -7,7 +7,7 @@ const shell = [
   './', './index.html', './floor.css', './runtime/index.js',
   './runtime/floor.config.js', './runtime/topology.js', './runtime/environment.js',
   './runtime/kitbash-zones.js', './runtime/combat-ai.js', './runtime/controls-camera.js',
-  './runtime/hud-audio.js', './runtime/hero-avatar.js', './models/star-rivet-swordsman.glb', sharedLogin.href,
+  './runtime/hud-audio.js', './runtime/hero-avatar.js', './runtime/ring-city.js', './models/star-rivet-swordsman.glb', sharedLogin.href,
 ];
 
 self.addEventListener('install', event => {

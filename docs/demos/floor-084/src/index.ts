@@ -8,6 +8,7 @@ import { createCombat } from './combat-ai.js';
 import { createHud, createSave, createSound, element } from './hud-audio.js';
 import { animateRig, createRig, createWorld, detachRigFromBatches, marker, pointRig, updateRigBatches } from './kitbash-zones.js';
 import { loadHeroAvatar } from './hero-avatar.js';
+import { createRingCity } from './ring-city.js';
 import type { HeroAvatar } from './hero-avatar.js';
 import { createPhysics, surfaceAt } from './topology.js';
 
@@ -30,7 +31,8 @@ const resultTitle = element('result-title');
 const resultDetail = element('result-detail');
 const returnButton = element<HTMLButtonElement>('return');
 const audioButton = element<HTMLButtonElement>('audio');
-const camera = new THREE.PerspectiveCamera(58, 1, .15, 560);
+// Far plane reaches across the ring city to the far arc of the deck.
+const camera = new THREE.PerspectiveCamera(58, 1, .15, 1300);
 const life = new AbortController();
 const signal = life.signal;
 const ready = element('renderer-label');
@@ -50,6 +52,7 @@ async function mount() {
   const { scene, renderer } = graphics;
   const materials = createMaterials();
   const art = createWorld(scene, materials);
+  const ring = createRingCity(scene, materials, economical);
   const physics = createPhysics();
   const mover = createMover(physics.world);
   const cameraRig = createCameraRig(camera);
@@ -316,6 +319,7 @@ async function mount() {
       controls.state.sprint, controls.state.guard, input, dt);
     mover.drive(speed.x, speed.z + (windZone && !controls.state.guard ? wind * 1.8 : 0), dt);
     art.tick(gameState.elapsed, at.x, wind, progress.story >= 2);
+    ring.tick(gameState.elapsed);
     if (windZone && Math.abs(wind) < .11 && gameState.elapsed - lastWarning > 2.3) {
       lastWarning = gameState.elapsed; sound.effect('warning', -.2);
     }
