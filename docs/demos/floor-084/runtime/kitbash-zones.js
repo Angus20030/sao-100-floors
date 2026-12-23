@@ -350,11 +350,24 @@ export function updateRigBatches(scene) {
 const disc = new THREE.CylinderGeometry(1, 1, 1, 18);
 const ring = new THREE.TorusGeometry(1, .09, 6, 28);
 const FEMALE = 1.62 / 1.72;
+// The scene's steel is pure white for tinted world geometry, which blows out on a
+// figure. The hero gets one muted silver-steel, made once per material set.
+const heroSteelCache = new WeakMap();
+function heroSteel(mat) {
+    let steel = heroSteelCache.get(mat);
+    if (!steel) {
+        steel = new THREE.MeshStandardNodeMaterial({ color: 0x9aa8b8, metalness: .62, roughness: .5 });
+        heroSteelCache.set(mat, steel);
+    }
+    return steel;
+}
 function lookFor(kind, mat) {
     if (kind === 'guard' || kind === 'beast' || kind === 'boss')
         return { plate: mat.copper, trim: mat.armor, lamp: mat.ember, cloth: mat.cloth };
     if (kind === 'smith' || kind === 'astronomer' || kind === 'worker')
         return { plate: mat.cloth, trim: mat.copper, lamp: mat.glow, cloth: mat.cloth };
+    if (kind === 'hero')
+        return { plate: heroSteel(mat), trim: mat.copper, lamp: mat.glow, cloth: mat.cloth };
     return { plate: mat.armor, trim: mat.copper, lamp: mat.glow, cloth: mat.cloth };
 }
 function humanoid(torso, shoulders, hips, root, look, plated) {
@@ -455,7 +468,7 @@ export function createRig(scene, mat, kind) {
     }
     else {
         humanoid(torso, shoulders, hips, root, look, kind !== 'smith' && kind !== 'astronomer' && kind !== 'worker');
-        blade = weapon(hand, look, mat, kind === 'boss' ? 1.2 : kind === 'guard' ? .95 : 1.05, kind === 'guard' ? .16 : .10);
+        blade = weapon(hand, look, mat, kind === 'hero' ? 1.15 : kind === 'boss' ? 1.2 : kind === 'guard' ? .95 : 1.05, kind === 'guard' ? .16 : .10);
         if (kind === 'smith' || kind === 'astronomer' || kind === 'worker')
             blade.parent.children.slice(-3).forEach(part => { part.visible = false; });
     }
@@ -465,6 +478,45 @@ export function createRig(scene, mat, kind) {
             individual(torso, box, mat.cloth, 0, .98, -.14, .36, .52, .03, false).rotation.x = .12;
             individual(offHand, jointGeo, look.plate, -.02, .03, 0, .15, .09, .14, false);
             break;
+        case 'hero': {
+            // 星鉚巡劍士: an original Floor 084 swordsman. Bright steel and bronze on
+            // purpose, with an asymmetric half-mantle, a swept bronze crest, brow goggles,
+            // a trailing scarf and a small counterweight gear on the back.
+            for (let k = 0; k < 4; k++) {
+                const fin = individual(torso, box, mat.copper, (k - 1.5) * .045, 1.70 - Math.abs(k - 1.5) * .012, -.05 - k % 2 * .01, .035, .05, .20, false);
+                fin.rotation.x = -.55;
+                fin.rotation.z = (k - 1.5) * .12;
+            }
+            individual(torso, box, mat.copper, 0, 1.655, 0, .225, .032, .235, false);
+            // brow goggles pushed up onto the crest band, lenses tilted skyward
+            for (const gx of [-.048, .048]) {
+                const lens = individual(torso, disc, mat.armor, gx, 1.695, .095, .034, .03, .034, false);
+                lens.rotation.x = Math.PI / 2 - .5;
+                const glass = individual(torso, disc, mat.glow, gx, 1.699, .11, .024, .012, .024, false);
+                glass.rotation.x = Math.PI / 2 - .5;
+            }
+            individual(torso, box, mat.copper, 0, 1.15, .155, .26, .04, .02, false);
+            individual(torso, beamCylinder, mat.cloth, 0, 1.44, 0, .115, .07, .11, false);
+            const tail1 = individual(torso, box, mat.cloth, -.07, 1.24, -.16, .07, .40, .02, false);
+            tail1.rotation.x = .38;
+            tail1.rotation.z = .12;
+            const tail2 = individual(torso, box, mat.cloth, -.13, 1.20, -.15, .06, .32, .02, false);
+            tail2.rotation.x = .30;
+            tail2.rotation.z = .25;
+            const mantle = individual(offHand, box, mat.cloth, -.05, -.16, -.03, .17, .40, .21, false);
+            mantle.rotation.z = -.10;
+            individual(offHand, box, mat.copper, -.06, .03, 0, .19, .03, .22, false);
+            individual(offHand, jointGeo, heroSteel(mat), -.02, .02, 0, .15, .10, .15, false);
+            const gear = individual(torso, ring, mat.copper, 0, 1.28, -.17, .12, .12, .5, false);
+            individual(torso, disc, mat.armor, 0, 1.28, -.165, .06, .02, .06, false).rotation.x = Math.PI / 2;
+            gear.rotation.z = .3;
+            const sheath = individual(torso, box, mat.armor, -.19, .82, .02, .04, .07, .62, false);
+            sheath.rotation.x = .9;
+            sheath.rotation.y = .15;
+            individual(torso, box, mat.copper, -.19, 1.02, -.23, .05, .08, .05, false).rotation.x = .9;
+            individual(hand, box, mat.copper, 0, -.40, 0, .125, .12, .125, false);
+            break;
+        }
         case 'ally':
             individual(offHand, disc, look.plate, -.07, -.40, .04, .21, .035, .21, false).rotation.z = Math.PI / 2;
             individual(offHand, ring, look.lamp, -.09, -.40, .04, .21, .21, .4, false).rotation.y = Math.PI / 2;
