@@ -11,6 +11,7 @@
 import * as THREE from 'three/webgpu';
 import { color as tslColor, float, mix, mx_fractal_noise_float, positionLocal, positionWorld, time, vec3 } from 'three/tsl';
 import { PALETTE, seedRandom } from './floor.config.js';
+import { surfaceAt } from './topology.js';
 const RADIUS = 230;
 const HALF_CHORD = 124;
 const CENTER = { x: 124, z: -Math.sqrt(RADIUS * RADIUS - HALF_CHORD * HALF_CHORD) };
@@ -174,6 +175,41 @@ export function createRingCity(scene, materials, economical) {
     const disc = new THREE.Mesh(new THREE.CircleGeometry(23.4, 64), starGlass);
     disc.position.z = -.2;
     mirror.add(mirrorRing, innerRing, disc);
+    // brass graduation ring with 72 ticks (long every 30 degrees) and a meridian arc
+    const brass = new THREE.MeshStandardNodeMaterial({ color: 0xd3a24e, metalness: .85, roughness: .32 });
+    const scaleRing = new THREE.Mesh(new THREE.TorusGeometry(28.4, .5, 8, 96), brass);
+    const ticks = new THREE.InstancedMesh(box, brass, 72);
+    const mark = new THREE.Object3D();
+    for (let k = 0; k < 72; k++) {
+        const a = k * Math.PI / 36, long = k % 6 === 0;
+        const r = long ? 30 : 29.4;
+        mark.position.set(Math.cos(a) * r, Math.sin(a) * r, .2);
+        mark.rotation.set(0, 0, a);
+        mark.scale.set(long ? 3.2 : 1.6, long ? .55 : .3, .5);
+        mark.updateMatrix();
+        ticks.setMatrixAt(k, mark.matrix);
+    }
+    for (let k = 0; k < 12; k++) {
+        const a = k * Math.PI / 6;
+        const stud = new THREE.Mesh(new THREE.CylinderGeometry(.9, .9, .7, 12), brass);
+        stud.rotation.x = Math.PI / 2;
+        stud.position.set(Math.cos(a) * 32.2, Math.sin(a) * 32.2, .2);
+        mirror.add(stud);
+    }
+    mirror.add(scaleRing, ticks);
+    // half ring over the mirror, from hub to hub, like an instrument's meridian arc
+    const meridian = new THREE.Mesh(new THREE.TorusGeometry(31, .7, 8, 64, Math.PI), brass);
+    yoke.add(meridian);
+    const meridianTicks = new THREE.InstancedMesh(box, brass, 19);
+    for (let k = 0; k <= 18; k++) {
+        const a = k * Math.PI / 18;
+        mark.position.set(Math.cos(a) * 31.9, Math.sin(a) * 31.9, 0);
+        mark.rotation.set(0, 0, a);
+        mark.scale.set(k % 3 === 0 ? 2.6 : 1.4, .45, .5);
+        mark.updateMatrix();
+        meridianTicks.setMatrixAt(k, mark.matrix);
+    }
+    yoke.add(meridianTicks);
     mirror.rotation.x = -.62;
     yoke.rotation.y = -.25;
     for (const side of [-1, 1]) {
@@ -302,6 +338,33 @@ export function createRingCity(scene, materials, economical) {
         crestRing.position.set(x, 10.9, z);
         scene.add(crestRing);
         glassParts.push([x, 17.8, z, 1.4, 1.4, 1.4, 0, 0]);
+    }
+    // ---------- cable stays over the three-balance wind bridge ----------
+    // Two portal masts just outside the railings (z = ±14); stays fan down to the
+    // railing tops so they read from the deck without crossing the walkway.
+    for (const mx of [78, 98]) {
+        const my = surfaceAt(mx, 0) ?? 4;
+        const top = my + 17;
+        for (const side of [-1, 1]) {
+            const z = side * 14.2;
+            steel.push([mx, my - 3 + 10, z, 1.3, 26, 1.3, C.dark, 0]);
+            steel.push([mx, top + .4, z, 2.2, .8, 2.2, C.bronze, 0]);
+            lamps.push([mx, top + 1.2, z, .6, .8, .6, 0, 0]);
+            for (let dx = -18; dx <= 18; dx += 3) {
+                if (Math.abs(dx) < 3)
+                    continue;
+                const ax = mx + dx;
+                const ay = surfaceAt(Math.min(103.9, Math.max(68.1, ax)), 0);
+                if (ay === null)
+                    continue;
+                const height = top - 1 - Math.abs(dx) * .35;
+                cables.push(spanPart(new THREE.Vector3(mx, height, z), new THREE.Vector3(ax, ay + 1.15, side * 12.2), .09, C.steel));
+            }
+        }
+        steel.push([mx, top, 0, 1.2, 1.4, 29.6, C.dark, 0]);
+        steel.push([mx, top - 1.6, 0, .5, .5, 28.4, C.bronze, 0]);
+        for (const dz of [-6, 0, 6])
+            lamps.push([mx, top - 1.4, dz, .5, .7, .5, 0, 0]);
     }
     // ---------- lanterns on the route's own railings ----------
     for (let x = 12; x < 244; x += 8) {
