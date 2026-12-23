@@ -343,6 +343,15 @@ function addRigBatch(scene: THREE.Scene, root: THREE.Group) {
   });
 }
 
+// Stops drawing a rig's kitbash parts, for a rig that a loaded model replaces.
+// The parts stay hidden; the rig's groups keep driving the animation.
+export function detachRigFromBatches(scene: THREE.Scene, root: THREE.Group) {
+  const registry = rigsByScene.get(scene);
+  if (!registry) return;
+  registry.roots = registry.roots.filter(entry => entry !== root);
+  for (const batch of registry.batches) batch.parts = batch.parts.filter(entry => entry.root !== root);
+}
+
 export function updateRigBatches(scene: THREE.Scene) {
   const registry = rigsByScene.get(scene);
   if (!registry) return;

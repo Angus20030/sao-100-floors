@@ -6,7 +6,8 @@ import { BOSS_HP, MAX_HP, PHASES, PLAYER_START, SPOTS, STEP, ZONES } from './flo
 import { createEnvironment, createMaterials } from './environment.js';
 import { createCombat } from './combat-ai.js';
 import { createHud, createSave, createSound, element } from './hud-audio.js';
-import { animateRig, createRig, createWorld, marker, pointRig, updateRigBatches } from './kitbash-zones.js';
+import { animateRig, createRig, createWorld, detachRigFromBatches, marker, pointRig, updateRigBatches } from './kitbash-zones.js';
+import { loadHeroAvatar } from './hero-avatar.js';
 import { createPhysics, surfaceAt } from './topology.js';
 const sharedLogin = '../../../shared/link-start-login.js';
 const params = new URLSearchParams(location.search);
@@ -49,6 +50,12 @@ async function mount() {
     const mover = createMover(physics.world);
     const cameraRig = createCameraRig(camera);
     const player = createRig(scene, materials, 'player');
+    // The floor keeper's model replaces the kitbash player once it loads; until
+    // then, or if it cannot load, the kitbash figure stays.
+    let avatar = null;
+    loadHeroAvatar(player, new URL('../models/star-rivet-swordsman.glb', import.meta.url), () => detachRigFromBatches(scene, player.root))
+        .then(loaded => { avatar = loaded; })
+        .catch(error => console.warn('Floor 084 player model unavailable, using the kitbash figure', error));
     const crew = [
         createRig(scene, materials, 'smith'), createRig(scene, materials, 'astronomer'), createRig(scene, materials, 'worker'),
     ];
@@ -394,6 +401,7 @@ async function mount() {
         player.root.position.copy(at);
         pointRig(player, party.heading);
         animateRig(player, gameState.elapsed, Math.min(1, Math.hypot(speed.x, speed.z) / 7), combat.attackPose(), party.guarding ? .10 : 0);
+        avatar?.sync();
         if (at.y < -28 || party.hp === 0) {
             progress.lives++;
             if (progress.permadeath) {
