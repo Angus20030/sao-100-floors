@@ -142,6 +142,11 @@
         }
       }
       await import('./runtime/index.js');
+      // Hand the loaded module URLs to the offline worker so the first visit is enough.
+      navigator.serviceWorker?.ready.then(registration => registration.active?.postMessage({
+        type: 'floor-084-warm-cache',
+        urls: performance.getEntriesByType('resource').map(entry => entry.name),
+      })).catch(() => {});
     }
     boot().catch(error => {
       const status = document.getElementById('boot-status');
