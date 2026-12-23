@@ -389,14 +389,15 @@ export function createRingCity(scene: THREE.Scene, materials: Materials, economi
   const grating: Part[] = [];
   for (let x = BRIDGE_START; x < BRIDGE_END - .1; x += 4) {
     const x1 = Math.min(BRIDGE_END, x + 4);
-    plate(x, x1, 0, 6.2, .025, .04, 0x272d38, grating);            // grating bed
+    // kept below the brass direction plates (deck + .042) so they stay visible
+    plate(x, x1, 0, 6.2, .01, .02, 0x272d38, grating);             // grating bed
     for (const side of [-1, 1]) {
       plate(x, x1, side * 3.25, .3, .05, .08, C.bronze, steel);   // lane edge strip
       plate(x, x1, side * 9.6, 4.4, .02, .03, 0x2f3542, grating); // maintenance band
     }
     for (let bx = x + .3; bx < x1; bx += .6) {
-      const y = (surfaceAt(bx, 0) ?? 4) + .06;
-      grating.push([bx, y, 0, 6, .05, .12, 0x58657a, Math.PI / 2]);
+      const y = (surfaceAt(bx, 0) ?? 4) + .03;
+      grating.push([bx, y, 0, 6, .025, .12, 0x58657a, Math.PI / 2]);
     }
     for (let rx = x + 1; rx < x1; rx += 2) {
       for (const side of [-1, 1]) {
