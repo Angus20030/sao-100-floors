@@ -9,7 +9,7 @@
 // Everything here is scenery: no colliders, nothing inside the walkable cells, so
 // the route, story spots and combat stay exactly as they were.
 import * as THREE from 'three/webgpu';
-import { color as tslColor, float, mix, mx_fractal_noise_float, positionLocal, positionWorld, time, vec3 } from 'three/tsl';
+import { color as tslColor, float, mix, mx_fractal_noise_float, positionLocal, positionWorld, time, uv, vec3 } from 'three/tsl';
 import { PALETTE, seedRandom } from './floor.config.js';
 import { surfaceAt } from './topology.js';
 const RADIUS = 230;
@@ -358,13 +358,86 @@ export function createRingCity(scene, materials, economical) {
                 if (ay === null)
                     continue;
                 const height = top - 1 - Math.abs(dx) * .35;
-                cables.push(spanPart(new THREE.Vector3(mx, height, z), new THREE.Vector3(ax, ay + 1.15, side * 12.2), .09, C.steel));
+                cables.push(spanPart(new THREE.Vector3(mx, height, z), new THREE.Vector3(ax, ay + 1.15, side * 12.2), .12, C.steel));
+                // deck-end socket on the railing and a clevis plate at the mast
+                steel.push([ax, ay + 1.15, side * 12.25, .42, .34, .42, C.bronze, 0]);
+                steel.push([ax, ay + .55, side * 12.25, .2, 1.1, .2, C.dark, 0]);
+                steel.push([mx, height, z - side * .75, .5, .5, .3, C.bronze, 0]);
             }
+            // collar where the mast passes the deck edge, bolted down
+            steel.push([mx, my + .1, z, 2.6, .25, 2.6, C.bronze, 0]);
+            for (const d of [-1, 1])
+                for (const e of [-1, 1])
+                    steel.push([mx + d * 1, my + .3, z + e * 1, .22, .2, .22, C.dark, 0]);
         }
         steel.push([mx, top, 0, 1.2, 1.4, 29.6, C.dark, 0]);
         steel.push([mx, top - 1.6, 0, .5, .5, 28.4, C.bronze, 0]);
         for (const dz of [-6, 0, 6])
             lamps.push([mx, top - 1.4, dz, .5, .7, .5, 0, 0]);
+    }
+    // ---------- wind-bridge deck dressing ----------
+    // Thin plates laid on the sloped deck (scenery, no colliders): a riveted steel
+    // grating down the walking lane, darker maintenance bands at the sides, and
+    // warm light pools under the railing lanterns.
+    const BRIDGE_START = 72.05, BRIDGE_END = 103.95;
+    const onDeck = (x, z, lift) => new THREE.Vector3(x, (surfaceAt(x, z) ?? 4) + lift, z);
+    const plate = (x0, x1, z, width, lift, thick, c, into) => {
+        const part = spanPart(onDeck(x0, z, lift), onDeck(x1, z, lift), 1, c);
+        part[3] = width;
+        part[4] = thick;
+        into.push(part);
+    };
+    const grating = [];
+    for (let x = BRIDGE_START; x < BRIDGE_END - .1; x += 4) {
+        const x1 = Math.min(BRIDGE_END, x + 4);
+        plate(x, x1, 0, 6.2, .025, .04, 0x272d38, grating); // grating bed
+        for (const side of [-1, 1]) {
+            plate(x, x1, side * 3.25, .3, .05, .08, C.bronze, steel); // lane edge strip
+            plate(x, x1, side * 9.6, 4.4, .02, .03, 0x2f3542, grating); // maintenance band
+        }
+        for (let bx = x + .3; bx < x1; bx += .6) {
+            const y = (surfaceAt(bx, 0) ?? 4) + .06;
+            grating.push([bx, y, 0, 6, .05, .12, 0x58657a, Math.PI / 2]);
+        }
+        for (let rx = x + 1; rx < x1; rx += 2) {
+            for (const side of [-1, 1]) {
+                steel.push([rx, (surfaceAt(rx, side * 3.25) ?? 4) + .12, side * 3.25, .14, .06, .14, 0xc39a5a, 0]);
+                steel.push([rx, (surfaceAt(rx, side * 7.4) ?? 4) + .06, side * 7.4, .12, .05, .12, 0x6b7487, 0]);
+            }
+        }
+    }
+    scene.add(instanced(grating, box, materials.steel));
+    const poolMaterial = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    const fromCentre = uv().sub(.5).length().mul(2);
+    const falloff = float(1).sub(fromCentre).clamp(0, 1).pow(2.2);
+    poolMaterial.colorNode = tslColor(0xff9d45).mul(falloff.mul(.85));
+    poolMaterial.polygonOffset = true;
+    poolMaterial.polygonOffsetFactor = -2;
+    const pools = [];
+    for (let x = 72; x <= 104; x += 8) {
+        for (const side of [-1, 1]) {
+            const px = Math.min(BRIDGE_END, Math.max(BRIDGE_START, x));
+            const y = (surfaceAt(px, side * 10.6) ?? 4) + .09;
+            pools.push([px, y, side * 10.6, 7.5, .01, 5.5, 0, 0]);
+            // a warm wash on the railing beside each lantern
+            pools.push([px, y + 1.1, side * 11.95, 4.5, 2.2, .02, 0, 0]);
+        }
+    }
+    const poolGeometry = new THREE.BoxGeometry(1, 1, 1);
+    // map the plane's uv onto the top face so the falloff reads on the deck
+    scene.add(instanced(pools, poolGeometry, poolMaterial, false));
+    // a low mist layer under the bridge so the drop to the cloud sea reads from the railing
+    const mist = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false });
+    const mistNoise = mx_fractal_noise_float(vec3(positionWorld.x.mul(.05).add(time.mul(.04)), positionWorld.z.mul(.05), time.mul(.03)), 3, 2, .5).mul(.5).add(.5);
+    const mistEdge = float(1).sub(uv().sub(.5).length().mul(2)).clamp(0, 1);
+    mist.colorNode = mix(tslColor(0x4a5672), tslColor(0xc8b3a4), mistNoise);
+    mist.opacityNode = mistNoise.smoothstep(.35, .8).mul(mistEdge).mul(.6);
+    for (const [y, r] of [[-10, 46], [-22, 70]]) {
+        const layer = new THREE.Mesh(new THREE.CircleGeometry(r, 48), mist);
+        layer.rotation.x = -Math.PI / 2;
+        layer.position.set(88, y, 0);
+        layer.renderOrder = 2;
+        scene.add(layer);
     }
     // ---------- lanterns on the route's own railings ----------
     for (let x = 12; x < 244; x += 8) {

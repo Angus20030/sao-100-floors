@@ -149,10 +149,17 @@ export function createWorld(scene: THREE.Scene, materials: Materials) {
     const y = surfaceAt(x, 0) ?? 0;
     metal[2].push([x, y + 5, -6.5, .50, 10, .55, colors.dark, 0]);
     metal[2].push([x, y + 5, 6.5, .50, 10, .55, colors.dark, 0]);
-    metal[2].push([x, y + 9.5, 0, .46, .42, 13, colors.steel, 0]);
+    // Only the first frame keeps its crossbeam: the later ones would cut across
+    // the meridian mirror in the view from the bridge head.
+    if (x === 77) metal[2].push([x, y + 9.5, 0, .46, .42, 13, colors.steel, 0]);
+    for (const z of [-6.5, 6.5]) {
+      details[2].push([x, y + .06, z, 1.5, .12, 1.5, colors.bronze, 0]);
+      for (const d of [-.5, .5]) for (const e of [-.5, .5]) details[2].push([x + d, y + .16, z + e, .16, .14, .16, colors.dark, 0]);
+    }
   }
   for (let i = 0; i < 8; i++) {
-    const a = i * Math.PI / 4;
+    // Turned by 22.5 degrees so no tower stands on the route axis in front of the mirror.
+    const a = i * Math.PI / 4 + Math.PI / 8;
     const x = 121 + Math.cos(a) * 13;
     const z = Math.sin(a) * 16;
     tower(3, x, z, 3.2, 7 + random() * 8, surfaceAt(x, z) ?? 9);
@@ -193,7 +200,10 @@ export function createWorld(scene: THREE.Scene, materials: Materials) {
     const ray = individual(telescope, box, materials.glow, Math.cos(a) * 3.62, Math.sin(a) * 3.62, .05, 6.76, .025, .035, false);
     ray.rotation.z = a;
   }
-  metal[3].push([125, 13.7, 0, 2.6, 8.5, 2.6, colors.dark, 0]);
+  // Pedestal stops under the mirror's lower rim so it does not read as a tower
+  // standing in front of the glass when seen from the bridge.
+  metal[3].push([125, 11.4, 0, 2.6, 4.2, 2.6, colors.dark, 0]);
+  metal[3].push([125, 13.6, 0, 4.4, .5, 4.4, colors.bronze, 0]);
   const crown = device(211, 0, 30, 17);
   crown.rotation.x = Math.PI / 2;
   const tracks = device(208, 0, 14.02, 17.1, true);
