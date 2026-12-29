@@ -427,7 +427,9 @@ export function createCombat(scene: THREE.Scene, material: Materials, events: Ev
     return velocity;
   }
   const canAdvance = () => !mobs[5].hp;
-  return { party, update, triggerBoss, reset, restoreBossClear, canAdvance,
+  // hounds still standing on 三衡風橋, for the 風橋巡邏 commission
+  const beastsLeft = () => mobs.filter(mob => mob.rig.kind === 'beast' && mob.hp > 0).length;
+  return { party, update, triggerBoss, reset, restoreBossClear, canAdvance, beastsLeft,
     attackPose: () => strike ? Math.min(.999, swingTime / (strike === Action.heavy ? .92 : .5)) : 0,
     cinematic: () => startTime / 2.5,
     repositionAlly(x: number, z: number) { allyNearX = x - 1; allyNearZ = z - 1; },

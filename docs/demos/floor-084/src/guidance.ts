@@ -110,6 +110,8 @@ export function createGuidance(scene: THREE.Scene, camera: THREE.PerspectiveCame
 export interface MenuState {
   story: number; records: number; shortcut: boolean; forged: number; coins: number; heals: number;
   bossCleared: boolean; completed: boolean; objective: string; player: THREE.Vector3; target: Waypoint | null;
+  /** side commissions: menu rows and the map dots of what they still need */
+  sides: [string, string, string][]; sideDots: readonly (readonly [number, number])[];
 }
 
 const MAIN_STEPS = ['和鉚火工棚的陸鉚交談', '越過三衡風橋，校準子午巨鏡', '進入配重井，救出吊籠工人',
@@ -173,6 +175,7 @@ export function createMenu(settings: Settings, onSettings: (settings: Settings) 
       ['支線〈星圖借據〉：帶回三張觀測記錄', `${recordCount}／3`, recordCount === 3 ? 'done' : 'side'],
       ['鋼刃強化（鉚火工棚鍛台）', `+${state.forged}／5`, state.forged >= 5 ? 'done' : 'side'],
       ['外殼檢修路捷徑', state.shortcut ? '已開通' : '未開通', state.shortcut ? 'done' : 'side'],
+      ...state.sides,
     ]);
     row(bag, [
       ['回復結晶（R 使用）', `× ${state.heals}`],
@@ -206,6 +209,7 @@ export function createMenu(settings: Settings, onSettings: (settings: Settings) 
       ctx.fillStyle = colour; ctx.beginPath(); ctx.arc(px(x), pz(z), r, 0, Math.PI * 2); ctx.fill();
     };
     SPOTS.records.forEach(([x, z], i) => { if (!(state.records & (1 << i))) dot(x, z, '#81e6ec', 3); });
+    for (const [x, z] of state.sideDots) dot(x, z, '#c9a2ff', 3);
     dot(...SPOTS.artisan, '#e8be72'); dot(...SPOTS.mirror, '#e8be72'); dot(...SPOTS.worker, '#e8be72');
     if (state.target) {
       const tx = px(state.target.x), tz = pz(state.target.z);

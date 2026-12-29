@@ -175,6 +175,7 @@ export function createMenu(settings, onSettings) {
             ['支線〈星圖借據〉：帶回三張觀測記錄', `${recordCount}／3`, recordCount === 3 ? 'done' : 'side'],
             ['鋼刃強化（鉚火工棚鍛台）', `+${state.forged}／5`, state.forged >= 5 ? 'done' : 'side'],
             ['外殼檢修路捷徑', state.shortcut ? '已開通' : '未開通', state.shortcut ? 'done' : 'side'],
+            ...state.sides,
         ]);
         row(bag, [
             ['回復結晶（R 使用）', `× ${state.heals}`],
@@ -215,6 +216,8 @@ export function createMenu(settings, onSettings) {
         };
         SPOTS.records.forEach(([x, z], i) => { if (!(state.records & (1 << i)))
             dot(x, z, '#81e6ec', 3); });
+        for (const [x, z] of state.sideDots)
+            dot(x, z, '#c9a2ff', 3);
         dot(...SPOTS.artisan, '#e8be72');
         dot(...SPOTS.mirror, '#e8be72');
         dot(...SPOTS.worker, '#e8be72');

@@ -16,6 +16,8 @@ import type { TimeMode, WeatherMode } from './sky-weather.js';
 import { createGuidance, createMenu, loadSettings } from './guidance.js';
 import type { Waypoint } from './guidance.js';
 import { createVfx } from './vfx.js';
+import { createSideQuests } from './side-quests.js';
+import type { SideAction, SideQuests } from './side-quests.js';
 import { createPhysics, surfaceAt } from './topology.js';
 
 type Login = (options: { floorNumber: number; floorTitle: string; floorSubtitle: string; playerId: string; muted: boolean }) =>
@@ -128,6 +130,23 @@ async function mount() {
     },
   }, vfx);
   const party = combat.party;
+  // Side commissions load the shared quest log and puzzles; the main route
+  // still runs if they cannot load.
+  let sideAction: SideAction | '' = '';
+  const sides: SideQuests | null = await createSideQuests({
+    scene, materials, progress,
+    message: hud.message,
+    chime: () => sound.effect('chime', 0),
+    persist: () => persist(),
+    addHeals(count) { party.heals += count; },
+    beastsLeft: combat.beastsLeft,
+    pause(open) {
+      document.exitPointerLock?.();
+      controls.clear();
+      gameState.mode = open ? 'puzzle' : 'play';
+      if (!open) refocus();
+    },
+  }).catch(error => { console.warn('Floor 084 side commissions unavailable', error); return null; });
 
   const near = (x: number, z: number, radius = 3.2) =>
     (mover.at.x - x) ** 2 + (mover.at.z - z) ** 2 <= radius * radius;
@@ -167,6 +186,7 @@ async function mount() {
     mover.warp(x, surfaceAt(x, z) ?? 0, z);
     combat.repositionAlly(x, z);
     combat.reset(MAX_HP, reload ? progress.heals : Math.max(2, progress.heals));
+    sides?.sync();
     if (progress.bossCleared) combat.restoreBossClear();
     party.levelBonus = progress.forged;
     controls.state.yaw = 0; cameraRig.cut();
@@ -178,6 +198,9 @@ async function mount() {
     if (progress.story < 3 && near(...SPOTS.worker)) return 9;
     if (near(...SPOTS.shortcut)) return 8;
     if (near(...SPOTS.mirror, 4)) return 7;
+    sideAction = sides?.nearby(near) ?? '';
+    if (sideAction) return 12;
+    if (progress.story >= 3 && near(...SPOTS.worker)) return 13;
     for (let i = 0; i < SPOTS.records.length; i++) {
       const [x, z] = SPOTS.records[i];
       if (!(progress.records & (1 << i)) && near(x, z, 2.6)) return 4 + i;
@@ -198,6 +221,8 @@ async function mount() {
       case 9: return '解開吊籠，救出工人';
       case 10: return '拉下配重井制動柄';
       case 11: return '啟動第 085 層轉移門';
+      case 12: return sideAction ? sides?.label(sideAction) ?? '' : '';
+      case 13: return '和吊籠工人交談';
       default: return '';
     }
   }
@@ -227,6 +252,7 @@ async function mount() {
       story: progress.story, records: progress.records, shortcut: progress.shortcut, forged: progress.forged,
       coins: progress.coins, heals: party.heals, bossCleared: progress.bossCleared, completed: progress.completed,
       objective: objectives(), player: mover.at, target: objectiveTarget(),
+      sides: sides?.rows() ?? [], sideDots: sides?.dots() ?? [],
     };
   }
   // Focus goes back to the game view, so Space dodges instead of pressing a button.
@@ -238,11 +264,15 @@ async function mount() {
     if (!i) return;
     sound.effect('chime', 0);
     switch (i) {
-      case 1: hud.message('兩聲急鐘，風向即將改變。沿橋中央前進，強風時格擋可抵住側風。'); break;
-      case 2:
-        if (progress.story === 0) { progress.story = 1; persist(); }
-        hud.message('陸鉚：先讓岑曜把鏡面停在中位，東邊的吊籠才有回程。', 4.3);
+      case 1:
+        if (!sides?.ringBell()) hud.message('兩聲急鐘，風向即將改變。沿橋中央前進，強風時格擋可抵住側風。');
         break;
+      case 2: {
+        const first = progress.story === 0;
+        if (first) { progress.story = 1; persist(); }
+        if (!sides?.talkSmith(first)) hud.message('陸鉚：先讓岑曜把鏡面停在中位，東邊的吊籠才有回程。', 4.3);
+        break;
+      }
       case 3: {
         if (progress.forged >= 5) { hud.message('鋼刃已強化至 +5。'); break; }
         if (progress.coins < 40) { hud.message('強化費用 40 Col。'); break; }
@@ -282,7 +312,7 @@ async function mount() {
           progress.story = 2; party.heals = Math.max(3, party.heals);
           syncGates(); persist();
           hud.message('岑曜：停車銷已釋放。配重井的路打開了。', 4.3);
-        } else hud.message(progress.records === 7 ? '岑曜：三個觀測點已校對。橋上每五秒轉一次風。' : '岑曜：記得找齊三張觀測記錄。');
+        } else if (!sides?.talkAstronomer()) hud.message(progress.records === 7 ? '岑曜：三個觀測點已校對。橋上每五秒轉一次風。' : '岑曜：記得找齊三張觀測記錄。');
         break;
       case 8:
         if (!progress.shortcut) {
@@ -311,6 +341,8 @@ async function mount() {
         persist();
         void lastSave.then(() => finish(true));
         break;
+      case 12: if (sideAction) sides?.act(sideAction); break;
+      case 13: sides?.talkWorker(); break;
     }
   }
   function smithNeedle() { return .5 + .5 * Math.sin((gameState.elapsed - smithStart) * 4.9 - Math.PI / 2); }
@@ -355,6 +387,7 @@ async function mount() {
       else hud.message('附近沒有可以互動的對象。跟著橙色菱形標記前往目標。', 1.8);
     }
     hint = label(interaction);
+    sides?.tick();
     if (smithStart >= 0 && interaction !== 3) { smithStart = -1; smithMiss = false; }
 
     if (at.x >= 198 && progress.story >= 4 && !party.clear && !party.bossLive) {
@@ -522,6 +555,7 @@ async function mount() {
       hpFlasks: party.heals, guard: party.guarding, tell: party.tell, parries: party.parries,
       assists: party.assists, strikesHit: party.landed, kills: party.kills, activeTokens: party.activeTokens,
       cleared: progress.bossCleared, completed: progress.completed, hint,
+      sideQuests: sides?.summary() ?? null, crates: progress.crates, coins: progress.coins,
     };
   }
   function auditGroundingRayCasts() {

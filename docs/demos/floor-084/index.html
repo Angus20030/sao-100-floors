@@ -126,7 +126,7 @@
         <section class="menu-panel" data-panel="quests" role="tabpanel"><ul id="quest-list" class="menu-list"></ul></section>
         <section class="menu-panel" data-panel="map" role="tabpanel" hidden>
           <canvas id="menu-map" width="560" height="230" aria-label="第 084 層路線圖"></canvas>
-          <p class="menu-note">白點是你，橙色菱形是目前目標，黃點是 NPC，青點是尚未拾取的觀測記錄。</p>
+          <p class="menu-note">白點是你，橙色菱形是目前目標，黃點是 NPC，青點是尚未拾取的觀測記錄，紫點是支線要找的東西。</p>
         </section>
         <section class="menu-panel" data-panel="bag" role="tabpanel" hidden><ul id="bag-list" class="menu-list"></ul></section>
         <section class="menu-panel" data-panel="settings" role="tabpanel" hidden>
@@ -138,6 +138,15 @@
           <p class="menu-note">設定只存在這台裝置的瀏覽器裡。</p>
         </section>
         <div class="menu-buttons"><button id="menu-resume" type="button">返回遊戲</button><button id="menu-save" type="button">儲存進度</button></div>
+      </div>
+    </dialog>
+    <dialog id="puzzle-dialog" aria-labelledby="puzzle-title">
+      <div class="ring-plate">
+        <p class="title-eyebrow">SIDE COMMISSION</p>
+        <h2 id="puzzle-title"></h2>
+        <p id="puzzle-help"></p>
+        <div id="puzzle-host"></div>
+        <div class="menu-buttons"><button id="puzzle-reset" type="button">重來</button><button id="puzzle-close" type="button">離開</button></div>
       </div>
     </dialog>
     <section id="result" aria-labelledby="result-title" hidden>

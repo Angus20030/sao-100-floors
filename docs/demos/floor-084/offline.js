@@ -1,16 +1,18 @@
 // Cache only the assets needed by the local single-player floor.
-const shellCacheName = 'floor-084-v1.6.0';
+const shellCacheName = 'floor-084-v1.7.0';
 const dependencyCacheName = 'floor-084-dependencies-v1';
 const legacyCacheName = 'floor-084-v1.0.0';
 const local = new URL('./', self.location.href);
-const sharedLogin = new URL('../../shared/link-start-login.js', local);
+// shared modules this floor loads from outside its own folder
+const sharedFiles = ['link-start-login.js', 'quest-log/quest-log.js', 'puzzles/puzzles.js', 'puzzles/puzzle-panel.js']
+  .map(path => new URL(`../../shared/${path}`, local).href);
 const shell = [
   './', './index.html', './floor.css', './runtime/index.js',
   './runtime/floor.config.js', './runtime/topology.js', './runtime/environment.js',
   './runtime/kitbash-zones.js', './runtime/combat-ai.js', './runtime/controls-camera.js',
-  './runtime/hud-audio.js', './runtime/ring-city.js', './runtime/guidance.js', './runtime/vfx.js', './runtime/city-life.js', './runtime/props.js', './runtime/crown-hall.js', './runtime/sky-weather.js', './runtime/cast.js',
+  './runtime/hud-audio.js', './runtime/ring-city.js', './runtime/guidance.js', './runtime/vfx.js', './runtime/city-life.js', './runtime/props.js', './runtime/crown-hall.js', './runtime/sky-weather.js', './runtime/cast.js', './runtime/side-quests.js',
   './models/props/wooden_crate_02.glb', './models/props/Barrel_01.glb', './models/props/barrel_stove.glb', './models/props/metal_tool_chest.glb', './models/props/wooden_barrels_01.glb', './models/props/hanging_industrial_lamp.glb',
-  './textures/dark_iron_diff.webp', './textures/dark_iron_rough.webp', './textures/cobble_diff.webp', './textures/cobble_rough.webp', sharedLogin.href,
+  './textures/dark_iron_diff.webp', './textures/dark_iron_rough.webp', './textures/cobble_diff.webp', './textures/cobble_rough.webp', ...sharedFiles,
 ];
 
 function isDependency(url) {
@@ -45,7 +47,7 @@ self.addEventListener('fetch', event => {
   const request = event.request;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
-  const own = url.href.startsWith(local.href) || url.href === sharedLogin.href;
+  const own = url.href.startsWith(local.href) || sharedFiles.includes(url.href);
   const dependency = isDependency(url);
   if (!own && !dependency) return;
   event.respondWith((async () => {
@@ -67,7 +69,7 @@ async function warm(urls) {
   for (const href of urls) {
     let url;
     try { url = new URL(href); } catch { continue; }
-    const own = url.href.startsWith(local.href) || url.href === sharedLogin.href;
+    const own = url.href.startsWith(local.href) || sharedFiles.includes(url.href);
     const dependency = isDependency(url);
     if (!own && !dependency) continue;
     url.hash = '';
