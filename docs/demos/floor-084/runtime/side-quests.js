@@ -1,4 +1,6 @@
-import { marker } from './kitbash-zones.js';
+import { createRig, marker, pointRig } from './kitbash-zones.js';
+import { surfaceAt } from './topology.js';
+import { SPOTS } from './floor.config.js';
 const FLOOR = 84;
 const shared = {
     quests: '../../../shared/quest-log/quest-log.js',
@@ -10,7 +12,20 @@ export const SIDE_SPOTS = {
     crates: [[26, 8], [61, -6], [70, 3]],
     lenses: [122, 4],
     toolbox: [146, -12],
+    /** 鐵衡, captain of the bridge watch, west end of 三衡風橋 */
+    tieheng: [72, -4],
+    /** 磐石, sentry at the top of the counterweight shaft */
+    panshi: [152, -12],
 };
+// The three weapons of 配重井的武器補給, in forging order.
+const SUPPLY = [
+    { name: '鉚錘', to: '吊籠工人' },
+    { name: '短槍', to: '磐石' },
+    { name: '護身短劍', to: '岑曜' },
+];
+const QUALITY = ['', '普通', '精良', '完美'];
+const QUALITY_CODE = { normal: 1, good: 2, perfect: 3 };
+const SPEAR_BONUS = [0, 0, 20, 40];
 const QUESTS = [
     { floor: FLOOR, id: 'rivet-crates', title: '失落的鉚釘箱', giver: '陸鉚',
         steps: [{ id: 'find-crates', text: '找回三箱鉚釘（王城、工棚、風橋口）' }, { id: 'report-lumao', text: '把鉚釘交給陸鉚' }],
@@ -24,6 +39,20 @@ const QUESTS = [
     { floor: FLOOR, id: 'worker-toolbox', title: '工人的工具箱', giver: '吊籠工人',
         steps: [{ id: 'open-toolbox', text: '打開檢修路旁的密碼工具箱' }, { id: 'report-worker', text: '把工具交還吊籠工人' }],
         reward: { id: 'f084-worker-toolbox', col: 50, heals: 2 } },
+    { floor: FLOOR, id: 'spear-order', title: '鐵衡的星鋼長槍', giver: '風橋守衛 鐵衡',
+        steps: [
+            { id: 'order-lumao', text: '到鉚火工棚向陸鉚下訂單' },
+            { id: 'forge-spear', text: '在鍛台親手鍛出星鋼長槍' },
+            { id: 'deliver-spear', text: '把長槍送到風橋西端交給鐵衡' },
+        ],
+        reward: { id: 'f084-spear-order', col: 120, heals: 1 } },
+    { floor: FLOOR, id: 'shaft-supply', title: '配重井的武器補給', giver: '風橋守衛 鐵衡',
+        steps: [
+            { id: 'forge-set', text: '在鍛台鍛出鉚錘、短槍、護身短劍' },
+            { id: 'deliver-set', text: '把三把武器分別送給吊籠工人、磐石、岑曜' },
+            { id: 'report-tieheng', text: '回風橋向鐵衡回報' },
+        ],
+        reward: { id: 'f084-shaft-supply', col: 160, heals: 2 } },
 ];
 export async function createSideQuests(host) {
     const [questLib, puzzleLib, panelLib] = await Promise.all([
@@ -38,6 +67,38 @@ export async function createSideQuests(host) {
     const crateMarks = SIDE_SPOTS.crates.map(([x, z]) => marker(host.scene, host.materials, x, z, true));
     const lensMark = marker(host.scene, host.materials, ...SIDE_SPOTS.lenses);
     const toolboxMark = marker(host.scene, host.materials, ...SIDE_SPOTS.toolbox, true);
+    const forgeMark = marker(host.scene, host.materials, ...SPOTS.smith, true);
+    const tiehengMark = marker(host.scene, host.materials, ...SIDE_SPOTS.tieheng);
+    const panshiMark = marker(host.scene, host.materials, ...SIDE_SPOTS.panshi);
+    // two new townsfolk for the weapon orders, facing the path
+    function stand(kind, [x, z], heading) {
+        const rig = createRig(host.scene, host.materials, kind);
+        rig.root.position.set(x, surfaceAt(x, z) ?? 0, z);
+        pointRig(rig, heading);
+        return rig;
+    }
+    const npcs = [
+        { rig: stand('hero', SIDE_SPOTS.tieheng, Math.PI / 2), name: '鐵衡' },
+        { rig: stand('worker', SIDE_SPOTS.panshi, Math.PI / 2), name: '磐石' },
+    ];
+    // supply bits 0-2: weapon forged; bits 3-5: weapon delivered
+    const forged = (i) => Boolean(progress.supply & (1 << i));
+    const delivered = (i) => Boolean(progress.supply & (1 << (i + 3)));
+    const forgedCount = () => [0, 1, 2].filter(forged).length;
+    const deliveredCount = () => [0, 1, 2].filter(delivered).length;
+    const forging = () => (state('spear-order') === 'active' && next('spear-order') === 'forge-spear') ||
+        (state('shaft-supply') === 'active' && next('shaft-supply') === 'forge-set');
+    const delivering = (i) => state('shaft-supply') === 'active' && next('shaft-supply') === 'deliver-set' && !delivered(i);
+    function tiehengHasNews() {
+        const spear = state('spear-order'), supply = state('shaft-supply');
+        if (spear === 'unknown')
+            return true;
+        if (spear === 'active')
+            return next('spear-order') === 'deliver-spear';
+        if (supply === 'unknown')
+            return progress.story >= 3;
+        return supply === 'active' && next('shaft-supply') === 'report-tieheng';
+    }
     const dialog = document.getElementById('puzzle-dialog');
     const title = document.getElementById('puzzle-title');
     const help = document.getElementById('puzzle-help');
@@ -50,6 +111,9 @@ export async function createSideQuests(host) {
         crateMarks.forEach((mark, i) => { mark.visible = wantCrates && !(progress.crates & (1 << i)); });
         lensMark.visible = state('mirror-lenses') === 'active' && next('mirror-lenses') === 'align-lenses';
         toolboxMark.visible = state('worker-toolbox') === 'active' && next('worker-toolbox') === 'open-toolbox';
+        forgeMark.visible = forging();
+        tiehengMark.visible = tiehengHasNews();
+        panshiMark.visible = delivering(1);
     }
     // Runs one quest-log call at a time, so a held key cannot pay twice.
     async function guarded(task) {
@@ -72,7 +136,7 @@ export async function createSideQuests(host) {
         host.chime();
         host.message(`${line}\n支線〈${quest.title}〉：${quest.steps[0].text}`, 5);
     }
-    async function finish(id, stepId, line) {
+    async function finish(id, stepId, line, bonus = 0) {
         const quest = QUESTS.find(q => q.id === id);
         if (!(await log.advance(FLOOR, id, stepId)).ok)
             return;
@@ -81,17 +145,31 @@ export async function createSideQuests(host) {
             host.message(log.warning || '任務紀錄沒有寫入，這次不發獎勵。', 4);
             return;
         }
-        progress.coins += reward.col;
+        // a bonus rides on the claim, so it is paid exactly when the reward is
+        progress.coins += reward.col + bonus;
         if (reward.heals)
             host.addHeals(reward.heals);
         host.persist();
         host.chime();
-        host.message(`${line}\n支線〈${quest.title}〉完成 · +${reward.col} Col${reward.heals ? ` · 回復結晶 +${reward.heals}` : ''}`, 5);
+        host.message(`${line}\n支線〈${quest.title}〉完成 · +${reward.col + bonus} Col${bonus ? `（含品質加給 ${bonus}）` : ''}${reward.heals ? ` · 回復結晶 +${reward.heals}` : ''}`, 5);
     }
     /** Extra line for 陸鉚; returns false when there is nothing to add. */
     function talkSmith(firstMeeting) {
         if (firstMeeting)
             return false;
+        if (state('spear-order') === 'active' && next('spear-order') === 'order-lumao') {
+            void guarded(async () => {
+                if (!(await log.advance(FLOOR, 'spear-order', 'order-lumao')).ok)
+                    return;
+                host.chime();
+                host.message('陸鉚：鐵衡要的長槍？星鋼我有，但槍要你自己打——在鍛台上看準指針，停在亮區裡。', 5);
+            });
+            return true;
+        }
+        if (forging()) {
+            host.message('陸鉚：鍛台就在工棚右邊那座發光的爐子。指針停在亮區越中間，成品越好。', 4);
+            return true;
+        }
         const id = 'rivet-crates';
         if (state(id) === 'unknown') {
             void guarded(() => offer(id, '陸鉚：昨晚強風吹翻了三箱鉚釘，沒有它們，鍛台撐不過下一班。'));
@@ -109,6 +187,10 @@ export async function createSideQuests(host) {
     }
     /** Extra line for 岑曜 once the observatory is open. */
     function talkAstronomer() {
+        if (delivering(2)) {
+            deliver(2, '岑曜：護身短劍？……謝謝。夜裡在觀星台守鏡，有它安心多了。');
+            return true;
+        }
         if (progress.story < 2)
             return false;
         const id = 'mirror-lenses';
@@ -148,6 +230,12 @@ export async function createSideQuests(host) {
                 if (!(progress.crates & (1 << i)) && near(...SIDE_SPOTS.crates[i], 2.4))
                     return `crate-${i}`;
         }
+        if (forgeMark.visible && near(...SPOTS.smith, 2.8))
+            return 'forge';
+        if (near(...SIDE_SPOTS.tieheng, 2.6))
+            return 'tieheng';
+        if (near(...SIDE_SPOTS.panshi, 2.4))
+            return 'panshi';
         if (lensMark.visible && near(...SIDE_SPOTS.lenses, 2.6))
             return 'lenses';
         if (toolboxMark.visible && near(...SIDE_SPOTS.toolbox, 2.6))
@@ -161,6 +249,13 @@ export async function createSideQuests(host) {
             return '轉動工具箱密碼鎖';
         if (action === 'worker')
             return '和吊籠工人交談';
+        if (action === 'forge')
+            return state('spear-order') === 'active' && next('spear-order') === 'forge-spear'
+                ? '鍛造星鋼長槍' : `鍛造${SUPPLY[Math.min(2, forgedCount())].name}（${forgedCount()}／3）`;
+        if (action === 'tieheng')
+            return '和風橋守衛鐵衡交談';
+        if (action === 'panshi')
+            return '和井口哨兵磐石交談';
         return '搬起鉚釘箱';
     }
     function act(action) {
@@ -186,12 +281,116 @@ export async function createSideQuests(host) {
             talkWorker();
             return;
         }
+        if (action === 'forge') {
+            openForge();
+            return;
+        }
+        if (action === 'tieheng') {
+            talkTieheng();
+            return;
+        }
+        if (action === 'panshi') {
+            talkPanshi();
+            return;
+        }
         if (action === 'lenses')
             openLenses();
         if (action === 'toolbox')
             openToolbox();
     }
+    function deliver(i, line) {
+        progress.supply |= 1 << (i + 3);
+        host.persist();
+        host.chime();
+        const done = deliveredCount();
+        if (done < 3) {
+            host.message(`${line}\n武器補給 ${done}／3`, 4.5);
+            sync();
+            return;
+        }
+        void guarded(async () => {
+            await log.advance(FLOOR, 'shaft-supply', 'deliver-set');
+            host.message(`${line}\n三把武器都送到了。回風橋向鐵衡回報。`, 5);
+        });
+    }
+    function talkTieheng() {
+        const spear = 'spear-order', supply = 'shaft-supply';
+        if (state(spear) === 'unknown') {
+            void guarded(() => offer(spear, '鐵衡：我的槍在昨晚的強風裡斷成兩截。陸鉚的手藝最好，能幫我跑一趟鉚火工棚嗎？'));
+            return;
+        }
+        if (state(spear) === 'active') {
+            if (next(spear) === 'deliver-spear') {
+                const q = progress.spear;
+                void guarded(() => finish(spear, 'deliver-spear', `鐵衡：${q ? `${QUALITY[q]}的` : '好'}槍！這重心……你真的是第一次打槍？`, SPEAR_BONUS[q] ?? 0));
+            }
+            else
+                host.message(next(spear) === 'order-lumao' ? '鐵衡：鉚火工棚在王城東邊，找陸鉚就對了。' : '鐵衡：槍打好了嗎？我在這裡等。', 3.5);
+            return;
+        }
+        if (state(supply) === 'unknown') {
+            if (progress.story < 3) {
+                host.message('鐵衡：聽說配重井裡困了一個吊籠工人。等他出來，我還有一件事想拜託你。', 4);
+                return;
+            }
+            void guarded(() => offer(supply, '鐵衡：井下的人只拿著扳手面對失控的機械。請再打三把武器——鉚錘給吊籠工人、短槍給井口的磐石、短劍給觀星台的岑曜。'));
+            return;
+        }
+        if (state(supply) === 'active') {
+            if (next(supply) === 'report-tieheng')
+                void guarded(() => finish(supply, 'report-tieheng', '鐵衡：從風橋到配重井，每個人手上都有武器了。謝謝你，劍士。'));
+            else if (next(supply) === 'forge-set')
+                host.message(`鐵衡：三把武器打好了 ${forgedCount()} 把。`, 3);
+            else
+                host.message(`鐵衡：還有 ${3 - deliveredCount()} 把沒送到。${[0, 1, 2].filter(i => !delivered(i)).map(i => `${SUPPLY[i].name}→${SUPPLY[i].to}`).join('、')}。`, 4);
+            return;
+        }
+        host.message('鐵衡：風向又變了。過橋時記得走中間。', 3);
+    }
+    function talkPanshi() {
+        if (delivering(1)) {
+            deliver(1, '磐石：短槍！有了它，井口就交給我了。');
+            return;
+        }
+        if (state('shaft-supply') === 'done') {
+            host.message('磐石：井口一切平安。這把短槍很順手。', 3);
+            return;
+        }
+        host.message(progress.story >= 3 ? '磐石：井下的監工還在暴走，我只能守在這裡。' : '磐石：吊籠卡在下面，工人還困著……我一個人下不去。', 3.5);
+    }
+    function openForge() {
+        const spear = state('spear-order') === 'active' && next('spear-order') === 'forge-spear';
+        const item = spear ? '星鋼長槍' : SUPPLY[forgedCount()].name;
+        openPuzzle(`鍛造：${item}`, '指針會在火色刻度上來回。按「敲擊」讓它停在亮區；越靠中間品質越好。三次機會，失手就按「重來」。', () => puzzleLib.createTimingBar({ speed: 0.75, zone: 0.12, attempts: 3 }), game => {
+            const quality = QUALITY_CODE[game.quality?.() ?? ''] ?? 1;
+            host.chime();
+            if (spear) {
+                progress.spear = quality;
+                void guarded(async () => {
+                    await log.advance(FLOOR, 'spear-order', 'forge-spear');
+                    host.persist();
+                    host.message(`鍛成了${QUALITY[quality]}的星鋼長槍。送去風橋西端給鐵衡。`, 3.5);
+                });
+                return;
+            }
+            progress.supply |= 1 << forgedCount();
+            host.persist();
+            if (forgedCount() < 3) {
+                host.message(`鍛成了${QUALITY[quality]}的${item}（${forgedCount()}／3）。再敲下一把。`, 3);
+                sync();
+                return;
+            }
+            void guarded(async () => {
+                await log.advance(FLOOR, 'shaft-supply', 'forge-set');
+                host.message(`三把武器都鍛好了。${SUPPLY.map(w => `${w.name}→${w.to}`).join('、')}。`, 5);
+            });
+        }, { stop: '敲擊' }, '三錘都偏了，鐵胚冷掉。按「重來」重新燒紅再敲。');
+    }
     function talkWorker() {
+        if (delivering(0)) {
+            deliver(0, '吊籠工人：鉚錘！敲螺栓、敲機械，都用得上。');
+            return;
+        }
         const id = 'worker-toolbox';
         if (state(id) === 'unknown') {
             void guarded(() => offer(id, '吊籠工人：謝了！我的工具箱還鎖在檢修路旁。密碼是三個不一樣的數字，我一緊張全忘了。'));
@@ -206,7 +405,7 @@ export async function createSideQuests(host) {
         else
             host.message('吊籠工人：等吊籠修好，我請你喝熱湯。', 3);
     }
-    function openPuzzle(name, text, make, solved) {
+    function openPuzzle(name, text, make, solved, labels = {}, failText = '機關卡住了。按「重來」再試一次。') {
         host.pause(true);
         title.textContent = name;
         help.textContent = text;
@@ -214,14 +413,14 @@ export async function createSideQuests(host) {
             panel?.destroy();
             const game = make();
             panel = panelLib.mountPuzzlePanel(panelHost, game, {
-                labels: { ok: '開鎖', hint: '提示', skip: '跳過（30 Col）' },
+                labels: { ok: '開鎖', hint: '提示', skip: '跳過（30 Col）', ...labels },
                 onDone(result) {
                     if (result.status === 'solved' || result.status === 'skipped') {
                         closePuzzle();
                         solved(game, result);
                     }
                     else if (result.status === 'failed')
-                        help.textContent = '機關卡住了。按「重來」再試一次。';
+                        help.textContent = failText;
                 },
             });
         };
@@ -280,7 +479,8 @@ export async function createSideQuests(host) {
                 return [`支線〈${q.title}〉`, '完成', 'done'];
             if (s === 'unknown')
                 return [`支線〈${q.title}〉：找${q.giver}`, '未接', 'todo'];
-            return [`支線〈${q.title}〉：${step?.text ?? '回報'}`, '進行中', 'side'];
+            const count = step?.id === 'forge-set' ? `${forgedCount()}／3` : step?.id === 'deliver-set' ? `${deliveredCount()}／3` : '進行中';
+            return [`支線〈${q.title}〉：${step?.text ?? '回報'}`, count, 'side'];
         });
     }
     /** Map dots for the quest objects still wanted. */
@@ -292,12 +492,22 @@ export async function createSideQuests(host) {
             out.push(SIDE_SPOTS.lenses);
         if (toolboxMark.visible)
             out.push(SIDE_SPOTS.toolbox);
+        if (forgeMark.visible)
+            out.push(SPOTS.smith);
+        if (tiehengMark.visible)
+            out.push(SIDE_SPOTS.tieheng);
+        if (delivering(0))
+            out.push(SPOTS.worker);
+        if (panshiMark.visible)
+            out.push(SIDE_SPOTS.panshi);
+        if (delivering(2))
+            out.push(SPOTS.mirror);
         return out;
     }
     function summary() {
         return Object.fromEntries(QUESTS.map(q => [q.id, `${state(q.id)}:${next(q.id)}`]));
     }
     sync();
-    return { nearby, label, act, talkSmith, talkAstronomer, talkWorker, ringBell, tick, rows, dots, sync, summary,
+    return { npcs, nearby, label, act, talkSmith, talkAstronomer, talkWorker, ringBell, tick, rows, dots, sync, summary,
         get storage() { return log.status; } };
 }

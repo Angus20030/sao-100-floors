@@ -247,10 +247,14 @@ interface Progress {
   permadeath: boolean;
   /** side commission 失落的鉚釘箱: which of the three crates were picked up */
   crates: number;
+  /** 鐵衡的星鋼長槍: quality of the forged spear, 0 none, 1 normal, 2 good, 3 perfect */
+  spear: number;
+  /** 配重井的武器補給: bits 0-2 forged, bits 3-5 delivered */
+  supply: number;
 }
 const EMPTY: Progress = {
   story: 0, records: 0, shortcut: false, forged: 0, coins: 120,
-  heals: 4, bossCleared: false, completed: false, lives: 0, permadeath: false, crates: 0,
+  heals: 4, bossCleared: false, completed: false, lives: 0, permadeath: false, crates: 0, spear: 0, supply: 0,
 };
 
 function dbOpen() {
@@ -279,6 +283,7 @@ export function createSave() {
           bossCleared: data.progression.cleared_bosses.includes(84),
           completed: data.world_flags.f084_completed, lives: data.world_flags.f084_lives,
           permadeath: data.world_flags.f084_permadeath, crates: data.world_flags.f084_crates ?? 0,
+          spear: data.world_flags.f084_spear ?? 0, supply: data.world_flags.f084_supply ?? 0,
         });
       };
       request.onerror = () => reject(request.error);
@@ -301,7 +306,8 @@ export function createSave() {
         crystals: { healing: progress.heals } },
       world_flags: { f084_story: progress.story, f084_records: progress.records,
         f084_shortcut: progress.shortcut, f084_forged: progress.forged, f084_completed: progress.completed,
-        f084_lives: progress.lives, f084_permadeath: progress.permadeath, f084_crates: progress.crates },
+        f084_lives: progress.lives, f084_permadeath: progress.permadeath, f084_crates: progress.crates,
+        f084_spear: progress.spear, f084_supply: progress.supply },
     };
     return new Promise<void>((resolve, reject) => {
       if (!db) return resolve();

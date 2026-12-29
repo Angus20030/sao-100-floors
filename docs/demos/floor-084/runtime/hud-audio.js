@@ -266,7 +266,7 @@ export function createSound() {
 }
 const EMPTY = {
     story: 0, records: 0, shortcut: false, forged: 0, coins: 120,
-    heals: 4, bossCleared: false, completed: false, lives: 0, permadeath: false, crates: 0,
+    heals: 4, bossCleared: false, completed: false, lives: 0, permadeath: false, crates: 0, spear: 0, supply: 0,
 };
 function dbOpen() {
     return new Promise((resolve, reject) => {
@@ -294,6 +294,7 @@ export function createSave() {
                     bossCleared: data.progression.cleared_bosses.includes(84),
                     completed: data.world_flags.f084_completed, lives: data.world_flags.f084_lives,
                     permadeath: data.world_flags.f084_permadeath, crates: data.world_flags.f084_crates ?? 0,
+                    spear: data.world_flags.f084_spear ?? 0, supply: data.world_flags.f084_supply ?? 0,
                 });
             };
             request.onerror = () => reject(request.error);
@@ -317,7 +318,8 @@ export function createSave() {
                 crystals: { healing: progress.heals } },
             world_flags: { f084_story: progress.story, f084_records: progress.records,
                 f084_shortcut: progress.shortcut, f084_forged: progress.forged, f084_completed: progress.completed,
-                f084_lives: progress.lives, f084_permadeath: progress.permadeath, f084_crates: progress.crates },
+                f084_lives: progress.lives, f084_permadeath: progress.permadeath, f084_crates: progress.crates,
+                f084_spear: progress.spear, f084_supply: progress.supply },
         };
         return new Promise((resolve, reject) => {
             if (!db)

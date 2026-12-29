@@ -183,3 +183,4 @@ kbd { display: inline-block; font: 600 .70em/1.35 ui-monospace,monospace; color:
 #puzzle-dialog .ring-plate { width: min(94vw, 480px); min-height: 0; max-height: 92vh; overflow: auto; border-radius: 22px; padding: 1.4rem 1.6rem; gap: .6rem; }
 #puzzle-host .pz-panel { --pz-bg: #0f1c2bcc; --pz-fg: var(--cream); --pz-accent: var(--amber); --pz-on: #ffd27a; margin: 0 auto; }
 #puzzle-help { font-size: .9rem; color: #c9d7de; }
+#puzzle-host .pz-bar { width: min(76vw, 360px); height: 34px; }

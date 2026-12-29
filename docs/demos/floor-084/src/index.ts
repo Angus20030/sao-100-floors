@@ -147,6 +147,8 @@ async function mount() {
       if (!open) refocus();
     },
   }).catch(error => { console.warn('Floor 084 side commissions unavailable', error); return null; });
+  // the two townsfolk of the weapon orders join the crew: name tags, distance culling
+  for (const npc of sides?.npcs ?? []) { crew.push(npc.rig); crewNames.push(npc.name); }
 
   const near = (x: number, z: number, radius = 3.2) =>
     (mover.at.x - x) ** 2 + (mover.at.z - z) ** 2 <= radius * radius;
