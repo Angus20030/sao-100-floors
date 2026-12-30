@@ -504,7 +504,114 @@ function emperor(torso, root, sh, hp, k, mat) {
     P(g, BOX, k.dark, .014, 0, .74, .004, .03, 1.1);
     return blade;
 }
-const BUILDERS = { ally: companion, smith, astronomer, worker, guard: overseer, beast: hound, boss: emperor };
+// ---------------------------------------------------------------- machines
+// Three original Floor 084 machine enemies, in the same rust, brass and red-lamp
+// palette as the hound and overseer. They hang off the usual pivots so the
+// shared batching keeps working; kitbash-zones.ts animates them.
+// 齒輪偵察機: a hovering brass gear with a red lens and two rotors. Facing +z;
+// the combat code lifts the root to hover height. sh[0] is the rotor hub.
+function drone(torso, root, sh, _hp, k, mat) {
+    // a vertical gear ring around a riveted core
+    P(torso, SPH, k.dark, 0, 0, 0, .22, .22, .22, 0, 0, 0, true);
+    P(torso, TORUS, k.brass, 0, 0, 0, .3, .3, .7);
+    for (let i = 0; i < 10; i++) {
+        const a = i / 10 * Math.PI * 2;
+        P(torso, BOX, k.brass, Math.cos(a) * .34, Math.sin(a) * .34, 0, .06, .06, .07, 0, 0, a);
+    }
+    for (let i = 0; i < 6; i++) {
+        const a = i / 6 * Math.PI * 2;
+        P(torso, SPH, k.brass, Math.cos(a) * .16, Math.sin(a) * .16, .17, .025, .025, .025);
+    }
+    // the lens: a brass barrel with a red lamp, aimed along +z
+    P(torso, TUBE, k.rust, 0, 0, .2, .1, .14, .1, Math.PI / 2, 0, 0);
+    P(torso, TORUS, k.brass, 0, 0, .27, .1, .1, .5);
+    P(torso, SPH, k.eye, 0, 0, .27, .07, .07, .03);
+    // a short antenna and two dangling cable claws
+    P(torso, TUBE, k.dark, 0, .32, -.04, .012, .2, .012);
+    P(torso, SPH, k.eye, 0, .43, -.04, .022, .022, .022);
+    for (const s of [-1, 1]) {
+        P(torso, TUBE, k.dark, s * .1, -.3, 0, .015, .2, .015, 0, 0, s * .25);
+        P(torso, CONE, k.brass, s * .13, -.43, 0, .03, .08, .03, Math.PI, 0, 0);
+    }
+    // rotor hub on top: two arms with spinning blades
+    sh[0].position.set(0, .26, 0);
+    sh[0].rotation.set(0, 0, 0);
+    torso.add(sh[0]);
+    for (const s of [-1, 1]) {
+        P(sh[0], BOX, k.dark, s * .25, 0, 0, .42, .03, .05);
+        P(sh[0], TUBE, k.brass, s * .45, .02, 0, .035, .05, .035);
+        P(sh[0], BOX, mat.costume(0x9a9488, .4, .5), s * .45, .05, 0, .36, .008, .05);
+        P(sh[0], BOX, mat.costume(0x9a9488, .4, .5), s * .45, .05, 0, .05, .008, .36);
+    }
+    const hidden = P(torso, BOX, k.dark, 0, 0, 0, .01, .01, .01);
+    hidden.visible = false;
+    return hidden;
+}
+// 蒸汽爬蛛: a low boiler on six riveted legs, with a chimney that vents steam.
+// The four animated legs hang off the shoulders and hips like the hound's.
+function crawler(torso, root, sh, hp, k, mat) {
+    const steamy = mat.costume(0xb9b4aa, 0, .9);
+    // boiler body and riveted bands
+    P(torso, SPH, k.rust, 0, .42, -.05, .3, .2, .36, 0, 0, 0, true);
+    P(torso, TUBE, k.brass, 0, .42, -.05, .31, .05, .31, Math.PI / 2, 0, 0);
+    for (let i = 0; i < 3; i++)
+        P(torso, TORUS, k.dark, 0, .42, -.25 + i * .2, .3 - Math.abs(i - 1) * .04, .2 - Math.abs(i - 1) * .03, .3);
+    P(torso, SPH, k.dark, 0, .58, -.1, .16, .1, .18);
+    // chimney with a brass lip and a puff of steam
+    P(torso, TUBE, k.dark, 0, .74, -.22, .05, .22, .05);
+    P(torso, TUBE, k.brass, 0, .86, -.22, .065, .03, .065);
+    P(torso, SPH, steamy, 0, .97, -.24, .08, .06, .08);
+    P(torso, SPH, steamy, .04, 1.05, -.27, .06, .05, .06);
+    // head: a riveted wedge with a cluster of red eyes and two pincers
+    P(torso, BOX, k.dark, 0, .4, .3, .26, .13, .16, -.1, 0, 0, true);
+    for (const [ex, ey] of [[-.07, .45], [.07, .45], [-.035, .49], [.035, .49]])
+        P(torso, SPH, k.eye, ex, ey, .385, .02, .02, .015);
+    for (const s of [-1, 1]) {
+        P(torso, BOX, k.brass, s * .09, .34, .44, .03, .03, .16, .2, s * -.3, 0);
+        P(torso, CONE, k.brass, s * .13, .33, .53, .02, .07, .02, Math.PI / 2, 0, 0);
+        // the two middle legs stay still and brace the body
+        P(torso, BOX, k.rust, s * .33, .4, -.05, .22, .04, .05, 0, 0, s * -.5);
+        P(torso, TUBE, k.dark, s * .46, .2, -.05, .02, .36, .02, 0, 0, s * .2);
+    }
+    // four animated legs splayed outwards
+    const legs = [[sh[0], .2], [sh[1], .2], [hp[0], -.28], [hp[1], -.28]];
+    legs.forEach(([g, z], i) => {
+        const side = i % 2 === 0 ? -1 : 1;
+        g.position.set(side * .26, .42, z);
+        g.rotation.set(0, 0, 0);
+        root.add(g);
+        P(g, BOX, k.rust, side * .12, .03, 0, .26, .045, .05, 0, 0, side * -.45);
+        P(g, SPH, k.brass, side * .25, -.04, 0, .035, .035, .035);
+        P(g, TUBE, k.dark, side * .3, -.22, 0, .02, .38, .02, 0, 0, side * .25);
+        P(g, CONE, k.brass, side * .35, -.43, 0, .02, .06, .02, Math.PI, 0, 0);
+    });
+    const hidden = P(torso, BOX, k.dark, 0, 0, 0, .01, .01, .01);
+    hidden.visible = false;
+    return hidden;
+}
+// 鉚甲重衛: the overseer's frame under riveted plate, with a tower shield on the
+// off arm. Its front stops light cuts (combat-ai.ts), so the shield reads as such.
+function heavy(torso, root, sh, hp, k, mat) {
+    const blade = overseer(torso, root, sh, hp, k, mat);
+    // tower shield: plate, brass rim, rivet rows and a red banner stripe
+    P(sh[0], BOX, k.rust, -.08, -.38, .2, .05, .82, .46, 0, 0, 0, true);
+    P(sh[0], BOX, k.brass, -.11, -.38, .2, .012, .86, .05);
+    P(sh[0], BOX, k.brass, -.11, -.38, .2, .012, .05, .5);
+    P(sh[0], BOX, k.red, -.112, -.2, .2, .006, .3, .14);
+    for (let i = 0; i < 6; i++)
+        for (const zz of [.0, .4])
+            P(sh[0], SPH, k.brass, -.11, -.04 - i * .13, zz, .018, .018, .018);
+    // riveted pauldrons and a raised gorget
+    for (const g of [sh[0], sh[1]]) {
+        P(g, SPH, k.dark, 0, .04, 0, .16, .11, .16, 0, 0, 0, true);
+        for (let i = 0; i < 4; i++)
+            P(g, SPH, k.brass, Math.cos(i * 1.57) * .12, .1, Math.sin(i * 1.57) * .12, .016, .016, .016);
+    }
+    P(torso, TUBE, k.dark, 0, 1.5, 0, .15, .1, .15);
+    P(torso, TORUS, k.brass, 0, 1.48, 0, .15, .15, .6, Math.PI / 2, 0, 0);
+    return blade;
+}
+const BUILDERS = { ally: companion, smith, astronomer, worker, guard: overseer, beast: hound, boss: emperor, drone, crawler, heavy };
 /** Builds a Floor 084 character on the rig's groups and returns its blade (or a stand-in). */
 export function dressCast(kind, mat, root, torso, shoulders, hips) {
     return BUILDERS[kind](torso, root, shoulders, hips, kit(mat), mat);

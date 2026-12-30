@@ -4,21 +4,61 @@ import { Action } from './controls-camera.js';
 import { BOSS_HP, MAX_HP, OUTER_RING_SAFE_RADIUS, PALETTE, PHASES, seedRandom } from './floor.config.js';
 import { surfaceAt } from './topology.js';
 import { animateRig, createRig, pointRig } from './kitbash-zones.js';
+// The three machine enemies. aggro: notice range; speed: chase speed; windup:
+// telegraph time; damage on a hit; reach: drone bolt length / crawler lunge
+// length / heavy slam radius; recover: the opening after the attack.
+const MACHINE = {
+    drone: { aggro: 13, speed: 2.2, windup: .95, damage: 10, reach: 11, recover: 1.5 },
+    crawler: { aggro: 10, speed: 4.2, windup: .6, damage: 13, reach: 6, recover: 1.6 },
+    heavy: { aggro: 10, speed: 1.8, windup: 1.05, damage: 20, reach: 3.2, recover: 1.25 },
+};
+const DRONE_HEIGHT = 1.55;
+const BOLT_WIDTH = .9;
+const LUNGE_TIME = .28;
 const LIGHT = { windup: .14, strike: .13, recover: .23, damage: 24, motion: 4.1 };
 const HEAVY = { windup: .32, strike: .17, recover: .43, damage: 47, motion: 5.9 };
 const MAX_SPARKS = 160;
 const ARMOR_BONUS = .08;
 export function createCombat(scene, material, events, vfx) {
+    const tellMaterial = new THREE.MeshBasicMaterial({ color: PALETTE.red, side: THREE.DoubleSide, transparent: true, opacity: .3, depthWrite: false });
+    // a red strip along the attack line (drone bolt, crawler lunge) or a ring (heavy slam)
+    function telegraph(kind) {
+        if (kind !== 'drone' && kind !== 'crawler' && kind !== 'heavy')
+            return null;
+        const group = new THREE.Group();
+        if (kind === 'heavy') {
+            const ring = new THREE.Mesh(new THREE.RingGeometry(.86, 1, 48), tellMaterial);
+            ring.rotation.x = -Math.PI / 2;
+            ring.scale.setScalar(MACHINE.heavy.reach);
+            group.add(ring);
+        }
+        else {
+            const strip = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), tellMaterial);
+            strip.rotation.x = -Math.PI / 2;
+            const length = MACHINE[kind].reach;
+            strip.position.x = length / 2;
+            strip.scale.set(length, kind === 'drone' ? BOLT_WIDTH * 2 : 1.6, 1);
+            group.add(strip);
+        }
+        group.visible = false;
+        scene.add(group);
+        return group;
+    }
     function createHostile(x, z, hp, kind) {
         const rig = createRig(scene, material, kind);
         rig.root.position.set(x, surfaceAt(x, z) ?? 0, z);
-        return { rig, x, z, homeX: x, homeZ: z, hp, max: hp, heading: Math.PI, radius: kind === 'boss' ? 1.43 : .50,
-            stage: 'idle', time: 0, angle: Math.PI, pace: 0, boss: kind === 'boss' };
+        const radius = kind === 'boss' ? 1.43 : kind === 'heavy' ? .72 : kind === 'crawler' ? .55 : .50;
+        return { rig, x, z, homeX: x, homeZ: z, hp, max: hp, heading: Math.PI, radius,
+            stage: 'idle', time: 0, angle: Math.PI, pace: 0, boss: kind === 'boss', kind, dash: 0, struck: false, tell: telegraph(kind) };
     }
     const mobs = [
         createHostile(78, -2, 65, 'beast'), createHostile(89, 3.1, 66, 'beast'),
         createHostile(99, -2.5, 80, 'guard'), createHostile(148, 4, 77, 'guard'),
         createHostile(165, -4.2, 97, 'guard'), createHostile(176, 4, 110, 'guard'),
+        // machines, appended so the indexes above (canAdvance) stay put
+        createHostile(94, 5, 45, 'drone'), createHostile(127, 7, 45, 'drone'),
+        createHostile(142, 3, 55, 'crawler'), createHostile(146, -7, 55, 'crawler'), createHostile(160, 6, 55, 'crawler'),
+        createHostile(186, 0, 160, 'heavy'),
     ];
     const boss = createHostile(212, 0, BOSS_HP, 'boss');
     const ally = createRig(scene, material, 'ally');
@@ -69,6 +109,7 @@ export function createCombat(scene, material, events, vfx) {
     let allyNearX = 9, allyNearZ = -2;
     let startTime = 0;
     let lockTarget;
+    let shieldNote = -9;
     const velocity = { x: 0, z: 0 };
     // `toward` biases the spray along the cut (away from the swordsman); NaN sprays all round
     function burst(x, y, z, amount, toward = NaN) {
@@ -156,6 +197,8 @@ export function createCombat(scene, material, events, vfx) {
         }
         if (!hostile.hp) {
             hostile.rig.root.visible = false;
+            if (hostile.tell)
+                hostile.tell.visible = false;
             burst(hostile.x, hostile.rig.root.position.y + 1.23, hostile.z, hostile.boss ? 160 : 38);
             if (hostile.boss) {
                 party.clear = true;
@@ -195,9 +238,114 @@ export function createCombat(scene, material, events, vfx) {
         party.hp = Math.max(0, party.hp - amount);
         events.damage(amount, false);
     }
+    function machineAi(mob, kind, p, dt, permit) {
+        const spec = MACHINE[kind];
+        const deltaX = p.x - mob.x, deltaZ = p.z - mob.z;
+        const dist = Math.hypot(deltaX, deltaZ);
+        mob.rig.root.visible = dist < 56;
+        mob.time -= dt;
+        mob.pace = 0;
+        const step = (dirX, dirZ, speed) => {
+            const nx = mob.x + dirX * speed * dt, nz = mob.z + dirZ * speed * dt;
+            if (Math.abs(nx - mob.homeX) < 10 && Math.abs(nz - mob.homeZ) < 7 && surfaceAt(nx, nz) !== null) {
+                mob.x = nx;
+                mob.z = nz;
+                return true;
+            }
+            return false;
+        };
+        if (mob.stage === 'idle' && dist < spec.aggro && p.x >= 48) {
+            mob.heading = Math.atan2(deltaZ, deltaX);
+            const ux = deltaX / dist, uz = deltaZ / dist;
+            let ready = false;
+            if (kind === 'drone') {
+                // keeps to the middle distance: closes in from far, backs off when crowded
+                if (dist > 8) {
+                    if (step(ux, uz, spec.speed))
+                        mob.pace = .6;
+                }
+                else if (dist < 4.5) {
+                    if (step(-ux, -uz, spec.speed * .8))
+                        mob.pace = .4;
+                }
+                ready = dist <= 9;
+            }
+            else {
+                const close = kind === 'crawler' ? spec.reach - .5 : 2.4;
+                if (dist > close) {
+                    if (step(ux, uz, spec.speed))
+                        mob.pace = kind === 'crawler' ? 1 : .6;
+                }
+                else
+                    ready = true;
+            }
+            if (ready && permit && mob.time <= 0) {
+                mob.stage = 'windup';
+                mob.time = spec.windup;
+                mob.angle = mob.heading;
+                if (kind === 'heavy')
+                    events.effect('warning', mob.x, mob.z);
+            }
+        }
+        else if (mob.stage === 'windup' && mob.time <= 0) {
+            mob.stage = 'recovery';
+            mob.time = spec.recover;
+            if (kind === 'drone') {
+                const along = Math.cos(mob.angle) * deltaX + Math.sin(mob.angle) * deltaZ;
+                const lateral = Math.abs(-Math.sin(mob.angle) * deltaX + Math.cos(mob.angle) * deltaZ);
+                events.effect('swing', mob.x, mob.z);
+                if (along > 0 && along < spec.reach && lateral < BOLT_WIDTH) {
+                    damagePlayer(spec.damage, mob, p);
+                    burst(p.x, p.y + 1.1, p.z, 24);
+                }
+            }
+            else if (kind === 'crawler') {
+                mob.dash = LUNGE_TIME;
+                mob.struck = false;
+                events.effect('swing', mob.x, mob.z);
+            }
+            else {
+                if (dist < spec.reach)
+                    damagePlayer(spec.damage, mob, p);
+                vfx?.shockwave(mob.x, surfaceAt(mob.x, mob.z) ?? p.y, mob.z);
+                party.shake = Math.max(party.shake, .09);
+            }
+        }
+        else if (mob.stage === 'recovery') {
+            if (mob.dash > 0) {
+                // the lunge: a straight dash along the telegraphed line
+                mob.dash -= dt;
+                step(Math.cos(mob.angle), Math.sin(mob.angle), spec.reach / LUNGE_TIME);
+                mob.pace = 1;
+                if (!mob.struck && Math.hypot(p.x - mob.x, p.z - mob.z) < 1.15) {
+                    mob.struck = true;
+                    damagePlayer(spec.damage, mob, p);
+                }
+            }
+            if (mob.time <= 0) {
+                mob.stage = 'idle';
+                mob.time = .5;
+            }
+        }
+        const ground = surfaceAt(mob.x, mob.z) ?? 0;
+        mob.rig.root.position.set(mob.x, ground + (kind === 'drone' ? DRONE_HEIGHT : 0), mob.z);
+        pointRig(mob.rig, kind === 'drone' && mob.stage === 'windup' ? mob.angle : mob.heading);
+        animateRig(mob.rig, elapsed, mob.pace, mob.stage === 'windup' ? .3 : mob.stage === 'recovery' && kind !== 'drone' ? .6 : 0);
+        if (mob.tell) {
+            mob.tell.visible = mob.stage === 'windup';
+            if (mob.tell.visible) {
+                mob.tell.position.set(mob.x, ground + .04, mob.z);
+                mob.tell.rotation.y = -mob.angle;
+            }
+        }
+    }
     function ai(mob, p, dt, permit) {
         if (mob.hp <= 0)
             return;
+        if (mob.kind === 'drone' || mob.kind === 'crawler' || mob.kind === 'heavy') {
+            machineAi(mob, mob.kind, p, dt, permit);
+            return;
+        }
         const deltaX = p.x - mob.x, deltaZ = p.z - mob.z;
         const dist = Math.hypot(deltaX, deltaZ);
         mob.rig.root.visible = dist < 56;
@@ -297,6 +445,9 @@ export function createCombat(scene, material, events, vfx) {
             mob.z = mob.homeZ;
             mob.time = .7;
             mob.stage = 'idle';
+            mob.dash = 0;
+            if (mob.tell)
+                mob.tell.visible = false;
         }
     }
     function restoreBossClear() {
@@ -387,7 +538,17 @@ export function createCombat(scene, material, events, vfx) {
                         events.impact?.(strike === Action.heavy);
                         party.shake = strike === Action.heavy ? .105 : .055;
                         const exposed = target.stage === 'recovery' ? 1.28 : 1;
-                        const damage = Math.round(style.damage * (1 + party.levelBonus * ARMOR_BONUS) * exposed * (boost > 0 ? 1.35 : 1));
+                        let damage = Math.round(style.damage * (1 + party.levelBonus * ARMOR_BONUS) * exposed * (boost > 0 ? 1.35 : 1));
+                        // 鉚甲重衛: the tower shield turns light cuts from the front until it is off balance
+                        if (target.kind === 'heavy' && target.stage !== 'recovery' && strike !== Action.heavy &&
+                            Math.cos(target.heading) * -diffX + Math.sin(target.heading) * -diffZ > Math.hypot(diffX, diffZ) * .5) {
+                            damage = Math.max(1, Math.round(damage * .2));
+                            events.effect('parry', target.x, target.z);
+                            if (elapsed - shieldNote > 2.5) {
+                                shieldNote = elapsed;
+                                events.message('塔盾擋下輕擊 · 用重擊、彈反或繞到側面');
+                            }
+                        }
                         hurtHostile(target, damage, strike === Action.heavy);
                         party.combo++;
                         party.landed++;
@@ -491,7 +652,9 @@ export function createCombat(scene, material, events, vfx) {
     const canAdvance = () => !mobs[5].hp;
     // hounds still standing on 三衡風橋, for the 風橋巡邏 commission
     const beastsLeft = () => mobs.filter(mob => mob.rig.kind === 'beast' && mob.hp > 0).length;
-    return { party, update, triggerBoss, reset, restoreBossClear, canAdvance, beastsLeft,
+    // the machine enemies, for telemetry and tests
+    const machines = () => mobs.slice(6).map(mob => ({ kind: mob.kind, hp: mob.hp, stage: mob.stage, x: +mob.x.toFixed(2), z: +mob.z.toFixed(2) }));
+    return { party, update, triggerBoss, reset, restoreBossClear, canAdvance, beastsLeft, machines,
         attackPose: () => strike ? Math.min(.999, swingTime / (strike === Action.heavy ? .92 : .5)) : 0,
         cinematic: () => startTime / 2.5,
         repositionAlly(x, z) { allyNearX = x - 1; allyNearZ = z - 1; },

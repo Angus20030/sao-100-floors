@@ -558,6 +558,7 @@ async function mount() {
       assists: party.assists, strikesHit: party.landed, kills: party.kills, activeTokens: party.activeTokens,
       cleared: progress.bossCleared, completed: progress.completed, hint,
       sideQuests: sides?.summary() ?? null, crates: progress.crates, coins: progress.coins,
+      machines: combat.machines(),
     };
   }
   function auditGroundingRayCasts() {

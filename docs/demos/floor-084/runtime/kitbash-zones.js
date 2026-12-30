@@ -353,6 +353,7 @@ export function marker(scene, materials, x, z, warm = false) {
     individual(group, jointGeo, warm ? materials.ember : materials.glow, 0, 1.18, 0, .24, .36, .24, false);
     return group;
 }
+const MACHINES = ['drone', 'crawler', 'heavy'];
 const rigsByScene = new WeakMap();
 function addRigBatch(scene, root) {
     let registry = rigsByScene.get(scene);
@@ -523,7 +524,7 @@ export function createRig(scene, mat, kind) {
     const root = new THREE.Group();
     const torso = new THREE.Group();
     root.add(torso);
-    const enemy = kind === 'beast' || kind === 'guard' || kind === 'boss';
+    const enemy = kind === 'beast' || kind === 'guard' || kind === 'boss' || MACHINES.includes(kind);
     const look = lookFor(kind, mat);
     const shoulders = [new THREE.Group(), new THREE.Group()];
     const hips = [new THREE.Group(), new THREE.Group()];
@@ -537,6 +538,12 @@ export function createRig(scene, mat, kind) {
             root.scale.setScalar(FEMALE);
         if (kind === 'guard')
             root.scale.setScalar(1.08);
+        if (kind === 'heavy')
+            root.scale.setScalar(1.25);
+        if (kind === 'drone')
+            root.scale.setScalar(1.6);
+        if (kind === 'crawler')
+            root.scale.setScalar(1.35);
     }
     else {
         humanoid(torso, shoulders, hips, root, look, true);
@@ -590,9 +597,10 @@ export function createRig(scene, mat, kind) {
     }
     if (kind === 'boss')
         root.scale.setScalar(2.2);
-    if (kind !== 'boss') {
+    if (kind !== 'boss' && kind !== 'drone') {
         // soft contact shadow, so the feet read as planted on grating and stairs
-        individual(root, disc, contactShadow(), 0, .012, .02, kind === 'beast' ? .42 : .34, .004, kind === 'beast' ? .62 : .30, false);
+        const wide = kind === 'beast' || kind === 'crawler';
+        individual(root, disc, contactShadow(), 0, .012, .02, wide ? .5 : .34, .004, wide ? .62 : .30, false);
     }
     scene.add(root);
     addRigBatch(scene, root);
@@ -611,6 +619,26 @@ function contactShadow() {
 }
 const guardBlend = new WeakMap();
 export function animateRig(rig, time, pace, action, lean = 0, pose) {
+    if (rig.kind === 'drone') {
+        // hover bob, spinning rotors, a nose-down dip while it charges the lens
+        rig.torso.position.y = Math.sin(time * 3.1) * .07;
+        rig.torso.rotation.x = Math.sin(action * Math.PI) * .35 + pace * .18;
+        rig.torso.rotation.z = Math.sin(time * 1.7) * .06;
+        rig.shoulders[0].rotation.y = time * 26;
+        return;
+    }
+    if (rig.kind === 'crawler') {
+        // quick scuttle; the wind-up crouches it back on its hind legs
+        const gait = Math.sin(time * 19) * pace;
+        const strike = Math.sin(action * Math.PI);
+        rig.shoulders[0].rotation.x = gait * .6;
+        rig.shoulders[1].rotation.x = -gait * .6;
+        rig.hips[0].rotation.x = -gait * .6;
+        rig.hips[1].rotation.x = gait * .6;
+        rig.torso.rotation.x = -strike * .3;
+        rig.torso.position.y = Math.abs(gait) * .04 - strike * .06;
+        return;
+    }
     if (pose && rig.kind !== 'beast') {
         animatePosed(rig, time, pace, action, lean, pose);
         return;
